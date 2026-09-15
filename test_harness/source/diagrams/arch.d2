@@ -1,0 +1,5 @@
+# Architecture diagram loaded via a file argument.
+direction: down
+browser -> cdn: HTTPS
+cdn -> origin: cache miss
+origin -> db: query

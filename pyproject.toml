@@ -1,0 +1,62 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "doxtr-d2"
+dynamic = ["version"]
+authors = [{ name="Jens Frey" }]
+description = "Sphinx extension that renders d2 diagrams, with first-class doxtr-pdf-theme-core PDF integration."
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "sphinx>=5.0",
+]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Framework :: Sphinx :: Extension",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+"Homepage" = "https://github.com/doxtr/doxtr-d2"
+
+[project.optional-dependencies]
+# The four integration APIs (get_dark_mode_context, is_dark_mode_active,
+# register_dark_swap_directive, mark_image_dark_ready) are exported since
+# 1.1.9, so the floor is >=1.1.9 (the plan's >=1.1.10 was tentative; 1.1.9 is
+# the earliest release confirmed to export all four — see CHANGELOG).
+theme = ["doxtr-pdf-theme-core>=1.1.9"]
+xlink = ["sphinxcontrib-xlink"]
+dev = [
+    "pytest>=7.0",
+    "pytest-cov>=4.0",
+    "doxtr-pdf-theme-core>=1.1.9",
+    "sphinxcontrib-xlink",
+]
+
+[tool.setuptools.packages.find]
+include = ["doxtr_d2*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "doxtr_d2.__version__"}
+
+[tool.setuptools]
+include-package-data = true
+
+[tool.setuptools.package-data]
+doxtr_d2 = []
+
+[tool.pytest.ini_options]
+testpaths = ["test_harness", "tests"]
+python_files = ["test_*.py"]
+python_functions = ["test_*"]
+
+[tool.coverage.run]
+source = ["doxtr_d2"]
+omit = ["*/test_*", "*/conf*.py"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 75

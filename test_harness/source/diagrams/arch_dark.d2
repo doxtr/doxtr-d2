@@ -1,0 +1,11 @@
+# Hand-authored dark variant of arch.d2. In a dark LaTeX build the theme-core
+# rewrites the directive argument to this file (the _dark file swap, plan
+# §8.3); when it does, the auto-generated theme-overrides are skipped so this
+# file's own styling wins.
+direction: down
+browser -> cdn: HTTPS
+cdn -> origin: cache miss
+origin -> db: query
+
+browser.style.fill: "#1A1A1A"
+db.style.fill: "#1A1A1A"

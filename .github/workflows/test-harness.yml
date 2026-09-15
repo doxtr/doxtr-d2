@@ -1,0 +1,95 @@
+name: Test Harness
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  test-harness:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: false
+          swap-storage: true
+
+      - uses: actions/checkout@v4
+
+      - name: Pull container image
+        run: docker pull doxtr/reactor:0.1.3
+
+      - name: Run test harness (HTML + light/dark PDF Sphinx build)
+        run: |
+          docker run --rm \
+            -e HOST_UID=$(id -u) \
+            -e HOST_GID=$(id -g) \
+            -v ${{ github.workspace }}:/workspaces/docs \
+            -w /workspaces/docs \
+            doxtr/reactor:0.1.3 \
+            bash -c '
+              set -euo pipefail
+              # The container runs as root, so build output under test_harness/
+              # _build ends up root-owned. Reset ownership to the host runner
+              # user on exit so actions/upload-artifact (running as that user)
+              # can read the files instead of failing with EACCES.
+              trap '\''chown -R "${HOST_UID}:${HOST_GID}" /workspaces/docs/test_harness/_build 2>/dev/null || true'\'' EXIT
+              # Ensure d2 v0.9.0 is available. The reactor image ships d2; if a
+              # different/absent version is found, install v0.9.0 from the
+              # pinned release tarball verified by checksum (curl|sh executes
+              # remote code, so we pin + verify instead).
+              if ! d2 --version 2>/dev/null | grep -q "v0.9.0"; then
+                D2_VERSION=v0.9.0
+                ARCH=$(uname -m); case "$ARCH" in
+                  x86_64) D2_ARCH=amd64 ;;
+                  aarch64|arm64) D2_ARCH=arm64 ;;
+                  *) echo "unsupported arch $ARCH"; exit 1 ;;
+                esac
+                TARBALL=d2-${D2_VERSION}-linux-${D2_ARCH}.tar.gz
+                curl -fsSLO https://github.com/terrastruct/d2/releases/download/${D2_VERSION}/${TARBALL}
+                tar -xzf ${TARBALL}
+                install -m 0755 d2-${D2_VERSION}/bin/d2 /usr/local/bin/d2
+              fi
+              d2 --version
+
+              # Install doxtr-d2 with dev + integration extras. theme-core>=1.1.9
+              # is the earliest release exporting the four integration APIs.
+              pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
+                || pip install -e /workspaces/docs
+              pip install "doxtr-pdf-theme-core>=1.1.9" sphinxcontrib-xlink --upgrade || true
+
+              cd test_harness
+              python test_runner.py
+            '
+
+      - name: Run unit tests
+        run: |
+          docker run --rm \
+            -v ${{ github.workspace }}:/workspaces/docs \
+            -w /workspaces/docs \
+            doxtr/reactor:0.1.3 \
+            bash -c '
+              set -euo pipefail
+              pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
+                || pip install -e /workspaces/docs
+              pip install pytest pytest-cov "doxtr-pdf-theme-core>=1.1.9" --upgrade || true
+              python -m pytest tests/ -v --tb=short
+            '
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-harness-builds
+          path: |
+            test_harness/_build/html/
+            test_harness/_build/latex/*.pdf
+            test_harness/_build/latex-dark/*.pdf

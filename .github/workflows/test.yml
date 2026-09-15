@@ -1,0 +1,54 @@
+name: Test
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.8", "3.9", "3.10", "3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install build
+      - name: Build package
+        run: python -m build
+      - name: Install package with dev + integration extras
+        # theme (>=1.1.9, the earliest release exporting the four integration
+        # APIs) and xlink light up the optional integration paths in the unit
+        # tests. Fall back to bare dev extras if the optional deps are
+        # unavailable for the matrix Python.
+        run: |
+          pip install -e ".[dev,theme,xlink]" || pip install -e ".[dev]"
+      - name: Install d2 v0.9.0
+        # The build-based tests in tests/test_nodes.py exercise the real d2
+        # subprocess; without the binary they skip and coverage of nodes.py
+        # collapses below the 75% gate. Pin v0.9.0 and put it on PATH. Mirrors
+        # the tarball approach in test-harness.yml (curl|sh executes remote
+        # code, so we download + extract the pinned release instead).
+        run: |
+          D2_VERSION=v0.9.0
+          TARBALL=d2-${D2_VERSION}-linux-amd64.tar.gz
+          curl -fsSLO https://github.com/terrastruct/d2/releases/download/${D2_VERSION}/${TARBALL}
+          tar -xzf ${TARBALL}
+          sudo install -m 0755 d2-${D2_VERSION}/bin/d2 /usr/local/bin/d2
+          d2 --version
+      - name: Run unit tests with coverage
+        # d2 is installed above so the build-based tests in test_nodes.py run
+        # (they skip cleanly when d2 is absent, but then nodes.py coverage
+        # collapses below the 75% gate).
+        run: python -m pytest tests/ -v --tb=short --cov=doxtr_d2 --cov-fail-under=75
+      - name: Verify import
+        run: python -c "import doxtr_d2; print(doxtr_d2.__version__)"

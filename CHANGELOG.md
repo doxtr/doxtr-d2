@@ -1,0 +1,110 @@
+# Changelog
+
+All notable changes to **doxtr-d2** are documented here. The format is loosely
+based on [Keep a Changelog](https://keepachangelog.com/), and the project
+adheres to [Semantic Versioning](https://semver.org/).
+
+## [0.1.0] — Unreleased
+
+Initial implementation of the d2 Sphinx extension.
+
+### Added
+
+- `.. d2::` reStructuredText directive rendering d2 diagrams via the external
+  `d2` binary (inline script **or** a `.d2` file argument, mutually exclusive).
+- Per-builder output-format resolution (`formats.py`) with a built-in
+  builder→format map and a `d2_builder_formats` override; `d2_default_format`
+  fallback for unlisted builders.
+- Render pipeline (`render.py`): `shell=False` subprocess invocation, a
+  content-addressed cache keyed on the post-injection stdin payload plus the
+  `d2 --version`, and atomic temp-file + `os.replace` writes (justifying
+  `parallel_write_safe`).
+- Builder visitors for `html`/`epub` (svg `<object>` / raster `<img>`), `latex`
+  (width-capped `\sphinxincludegraphics` PDF), `text`/`man` (placeholder), and a
+  best-effort `texinfo` raster path.
+- Soft `doxtr-pdf-theme-core` integration (`darkmode.py`): the binding is
+  guarded on `ImportError` only, with a per-symbol capability map so version
+  skew warns instead of silently degrading. Includes the pure, total
+  `build_theme_overrides()` d2-slot mapping (monotonic `N1`→`N7` neutral ramp,
+  palette-derived accents, WCAG contrast guard on label slots), the
+  `build_injection()` fallback chain wired into the visitors (custom palette
+  overrides → base `d2_dark_theme`/`200` → light `d2_theme`), LaTeX-gated dark
+  injection (`d2_dark_html` opt-in for HTML), the light-mode `N7`
+  page-background match, `_dark` file-swap registration (with the required
+  `.d2` swap-extension append), and the `mark_image_dark_ready` no-op hook.
+- Link handling (`links.py`): full `:ref:`/`:doc:`/domain-role resolution to
+  builder-relative URIs (dropped on the PDF path), `:xlink:` resolution with
+  graceful degradation when `sphinxcontrib-xlink` is absent, scheme-agnostic
+  raw/custom-scheme passthrough, and an allowlist/denylist scheme policy
+  (`javascript`/`data`/`vbscript` stripped by default). Honors the mp-inherited
+  own-line `link:` constraint and adds SVG `target="_blank"` post-processing.
+- Multi-board handling (`formats.py`): detection of `layers`/`scenarios`/`steps`
+  compositions and single-file adaptation per format — animated/`root`/`error`
+  SVG policy (`d2_multiboard_svg`), multipage PDF (page 1 in LaTeX, `:target:`
+  to select a board), animated GIF; a d2-created directory is treated as a
+  failure to adapt.
+- Full `d2_*` configuration surface with correct types (theme ids typed
+  `[int]`, not `[bool]`).
+- Renderer replacement seam: `doxtr_d2.render.render_backend` (defaulting to
+  `render_d2`) is the single indirection the visitors call through, so a child
+  theme can replace all rendering by reassigning one value instead of overriding
+  every visitor.
+- Per-directive `:format:` validation against the active builder in the visitor
+  path: an unembeddable format (e.g. `pdf`/`gif` on an HTML builder) warns and
+  falls back to a safe format (raises under `d2_strict`).
+- Layout-engine validation (`d2_extra_layouts`): a resolved engine outside
+  `{dagre, elk} ∪ d2_extra_layouts` warns and falls back to the default engine
+  (raises under `d2_strict`).
+- Multi-board SVG `:target:` precedence fix: under the default
+  `d2_multiboard_svg="animate"` policy an explicit `:target:` is now honored
+  **before** auto-animate (an explicit `animate_interval` still wins over
+  `:target:`).
+- Unit tests (`tests/`): directive parsing, per-builder + multi-board format
+  resolution, cache-key/argv/subprocess handling (monkeypatched), link
+  rewriting, dark theme-overrides + fallback chain, and build-based visitor
+  integration tests (skipped when `d2` is absent). Coverage ≥ the 75% floor.
+- End-to-end harness (`test_harness/`) with a `test_runner.py` that builds HTML
+  and (when `lualatex` is present) light/dark PDF, asserts artifacts and PDF
+  page counts, enforces the multi-board single-file guarantee, and checks the
+  `N7` page-background match against a warnings allowlist baseline.
+- `README.md` documenting install, usage, all directive options and `d2_*`
+  config values, the per-builder format table, the per-builder `:format:`
+  validation behavior, the layout-engine validation, the renderer replacement
+  seam, dark-mode/theme-core behavior, the links section (ref/xlink/custom
+  schemes + own-line constraint), the multi-board notes, and the LuaLaTeX
+  requirement.
+
+### Fixed
+
+- `--animate-interval` on non-animation formats: `build_argv` now only emits
+  `--animate-interval=<n>` for animation-capable formats (`svg`/`gif`), gated on
+  the output format threaded in from `render_d2`. d2 v0.9.0 errors on the flag
+  for static formats, so a diagram carrying `:animate_interval:` (or a global
+  `d2_animate_interval > 0`) previously broke the LaTeX/PDF build; it now renders
+  cleanly to PDF/PNG with the flag dropped (the PDF shows the first board, the
+  documented multi-board PDF behavior). The `doxtr-d2` chapter's animate example
+  no longer needs the `.. only:: html` guard.
+
+### Changed
+
+- Narrowed broad `except` clauses to precise exception tuples: `links.py`'s
+  `get_relative_uri` guard catches `(NoUri, KeyError, ValueError)`; the
+  `darkmode.py` core-helper guards catch `(ImportError, AttributeError,
+  TypeError)` and log at debug rather than silently passing; the strict-mode
+  visitor test asserts `(SphinxError, D2Error)`.
+- Harness `_check_n7_background` is now a **hard assertion**: it reads the
+  resolved page color from `doxtr_adaptation_state['actual_page']` and requires
+  an exact match in every rendered SVG, skipping only when the theme core is
+  absent or adaptation is inactive.
+- CI (`test.yml`) installs the pinned `d2` v0.9.0 binary so the build-based
+  visitor tests run and `nodes.py` coverage stays above the 75% gate.
+
+### Notes
+
+- **Theme-core dependency floor is `>=1.1.9`, not the plan's tentative
+  `>=1.1.10`.** The plan set `>=1.1.10` conditionally ("unless an earlier
+  release is verified to export them"). All four required integration APIs
+  (`get_dark_mode_context`, `is_dark_mode_active`, `register_dark_swap_directive`,
+  `mark_image_dark_ready`) are exported by and verified against `1.1.9`, which is
+  the earliest release confirmed to export the full set — so the floor is set to
+  `>=1.1.9` in `pyproject.toml` and the CI workflows.
