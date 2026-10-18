@@ -28,12 +28,18 @@ classifiers = [
 # 1.1.9, so the floor is >=1.1.9 (the plan's >=1.1.10 was tentative; 1.1.9 is
 # the earliest release confirmed to export all four — see CHANGELOG).
 theme = ["doxtr-pdf-theme-core>=1.1.9"]
-xlink = ["sphinxcontrib-xlink"]
+xlink = ["doxtr-xlink"]
+# Aggregate of all runtime optional integrations (theme + xlink). Excludes the
+# dev/test tooling; use the `dev` extra (or `all,dev`) for that.
+all = [
+    "doxtr-d2[theme]",
+    "doxtr-d2[xlink]",
+]
 dev = [
     "pytest>=7.0",
     "pytest-cov>=4.0",
     "doxtr-pdf-theme-core>=1.1.9",
-    "sphinxcontrib-xlink",
+    "doxtr-xlink",
 ]
 
 [tool.setuptools.packages.find]

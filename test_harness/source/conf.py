@@ -16,15 +16,14 @@ exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
 
 extensions = ["doxtr_d2"]
 
-# sphinxcontrib-xlink is optional; enable it (and a sample link map) only when it
-# is importable so the harness runs standalone too.
+# doxtr-xlink is optional; enable it (and point it at the sample .xlink file
+# shipped in source/xlinks/) only when it is importable so the harness runs
+# standalone too.
 try:
-    import sphinxcontrib.xlink  # noqa: F401
+    import doxtr_xlink  # noqa: F401
 
-    extensions.append("sphinxcontrib.xlink")
-    xlink = {
-        "d2-home": ("https://d2lang.com/", "d2 language"),
-    }
+    extensions.append("doxtr_xlink")
+    xlink_directory = "xlinks"
 except ImportError:
     pass
 

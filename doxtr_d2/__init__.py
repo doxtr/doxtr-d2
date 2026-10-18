@@ -35,7 +35,7 @@ from .nodes import (
     texinfo_visit_d2node,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = ["setup", "__version__", "D2Error", "d2node", "D2Directive"]
 

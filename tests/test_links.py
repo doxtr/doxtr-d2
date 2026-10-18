@@ -149,17 +149,59 @@ def test_doc_role_resolves_via_docname():
 # --------------------------------------------------------------------------- #
 
 
-def test_xlink_resolves_when_configured():
+def _write_xlink_file(tmp_path, body):
+    """Create ``<tmp_path>/xlinks/sample.xlink`` and return (srcdir, xlink_dir)."""
+    srcdir = tmp_path / "source"
+    xlink_dir = srcdir / "xlinks"
+    xlink_dir.mkdir(parents=True)
+    (xlink_dir / "sample.xlink").write_text(body, encoding="utf-8")
+    return str(srcdir)
+
+
+def test_xlink_resolves_when_configured(tmp_path):
+    srcdir = _write_xlink_file(
+        tmp_path, "repo :: Repo :: https://example.com/repo :: code\n"
+    )
     script = "node: {\n  link: :xlink:`repo`\n}\n"
-    config = FakeConfig(xlink={"repo": ("https://example.com/repo", "Repo")})
-    builder = FakeBuilder(name="html", config=config)
+    config = FakeConfig(xlink_directory="xlinks")
+    env = FakeEnv(srcdir=srcdir)
+    builder = FakeBuilder(name="html", config=config, env=env)
     out, warnings = links.rewrite_links(script, docname="index", builder=builder)
     assert "link: https://example.com/repo" in out
     assert warnings == []
 
 
+def test_xlink_resolves_without_tags(tmp_path):
+    # The optional 4th ``:: tags`` field may be omitted.
+    srcdir = _write_xlink_file(
+        tmp_path, "repo :: Repo :: https://example.com/repo\n"
+    )
+    script = "node: {\n  link: :xlink:`repo`\n}\n"
+    config = FakeConfig(xlink_directory="xlinks")
+    env = FakeEnv(srcdir=srcdir)
+    builder = FakeBuilder(name="html", config=config, env=env)
+    out, warnings = links.rewrite_links(script, docname="index", builder=builder)
+    assert "link: https://example.com/repo" in out
+    assert warnings == []
+
+
+def test_xlink_unknown_id_warns_and_drops(tmp_path):
+    srcdir = _write_xlink_file(
+        tmp_path, "repo :: Repo :: https://example.com/repo :: code\n"
+    )
+    script = "node: {\n  link: :xlink:`nope`\n}\n"
+    config = FakeConfig(xlink_directory="xlinks")
+    env = FakeEnv(srcdir=srcdir)
+    builder = FakeBuilder(name="html", config=config, env=env)
+    out, warnings = links.rewrite_links(script, docname="index", builder=builder)
+    assert "https://" not in out
+    assert len(warnings) == 1
+    assert "xlink" in warnings[0].lower()
+
+
 def test_xlink_graceful_degradation_when_absent():
-    # No xlink config attribute -> role unresolved, warned, link dropped.
+    # No xlink_directory config / no .xlink files -> role unresolved, warned,
+    # link dropped (doxtr-xlink not installed/configured).
     script = "node: {\n  link: :xlink:`repo`\n}\n"
     builder = FakeBuilder(name="html", config=FakeConfig())
     out, warnings = links.rewrite_links(script, docname="index", builder=builder)

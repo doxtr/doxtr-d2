@@ -42,7 +42,7 @@ A custom scheme (here ``obsidian://``) survives verbatim.
 xlink id
 --------
 
-Resolved via ``sphinxcontrib-xlink`` when installed; degrades to a warning +
+Resolved via ``doxtr-xlink`` when installed; degrades to a warning +
 dropped link otherwise (the build still succeeds).
 
 .. d2::

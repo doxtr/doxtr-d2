@@ -28,7 +28,8 @@ Optional extras:
 
 ```bash
 pip install "doxtr-d2[theme]"   # doxtr-pdf-theme-core dark-palette integration
-pip install "doxtr-d2[xlink]"   # sphinxcontrib-xlink :xlink: link support
+pip install "doxtr-d2[xlink]"   # doxtr-xlink :xlink: link support
+pip install "doxtr-d2[all]"     # all runtime integrations (theme + xlink)
 pip install "doxtr-d2[dev]"     # test/dev dependencies
 ```
 
@@ -176,9 +177,9 @@ kinds are supported:
   roles). Resolved to a builder-correct relative URI in HTML. On the PDF path
   internal xrefs are **dropped** (the label is kept, but a relative-file URI is
   meaningless inside a single PDF).
-- **`sphinxcontrib-xlink`** — `link: :xlink:\`link-id\`` resolves to an external
-  URL via the `xlink` config map. Degrades gracefully (warn + drop) when xlink
-  is not installed.
+- **`doxtr-xlink`** — `link: :xlink:\`link-id\`` resolves to an external
+  URL via `.xlink` files under `xlink_directory`. Degrades gracefully (warn +
+  drop) when doxtr-xlink is not installed or the id is unknown.
 - **Raw / custom-scheme URLs** — any `link: <uri>` passes through
   scheme-agnostically: `https:`, `mailto:`, `obsidian://`,
   `x-devonthink-item://…`, etc. External/custom-scheme links become clickable

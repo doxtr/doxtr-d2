@@ -60,9 +60,11 @@ class FakeEnv:
         self,
         std: Optional[FakeDomain] = None,
         all_docs: Optional[Dict[str, Any]] = None,
+        srcdir: Optional[str] = None,
     ) -> None:
         self._std = std or FakeDomain()
         self.all_docs = all_docs or {}
+        self.srcdir = srcdir
         self._doxtr_dark_source_swapped = False
 
     def get_domain(self, name: str) -> FakeDomain:

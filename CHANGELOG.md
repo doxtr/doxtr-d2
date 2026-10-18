@@ -4,7 +4,31 @@ All notable changes to **doxtr-d2** are documented here. The format is loosely
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
-## [0.1.0] — Unreleased
+## [0.2.0] — 2026-10-19
+
+### Changed
+
+- **Switched the `:xlink:` integration from `sphinxcontrib-xlink` to the
+  maintained [`doxtr-xlink`](https://github.com/doxtr/doxtr-xlink).** The
+  `[xlink]` extra and the `dev` extra now depend on `doxtr-xlink`. The former
+  library is no longer maintained.
+- `links.py` now resolves `:xlink:`id`` targets by parsing `doxtr-xlink`'s
+  `.xlink` files under `xlink_directory` (relative to the Sphinx source dir),
+  replacing the old `config.xlink` mapping. Each entry is `id :: title :: url`
+  (an optional 4th `:: tags` field is ignored); the URL is read from the third
+  field. Graceful degradation (warn + drop the link, build still succeeds) is
+  preserved when `doxtr-xlink` is not installed/configured or the id is unknown.
+- Test harness `conf.py` loads the `doxtr_xlink` extension and sets
+  `xlink_directory`; the sample `d2-home` id now lives in
+  `test_harness/source/xlinks/harness.xlink` (replacing the inline `xlink`
+  config map).
+
+### Added
+
+- `[all]` install extra aggregating all runtime optional integrations
+  (`theme` + `xlink`): `pip install "doxtr-d2[all]"`.
+
+## [0.1.0] — 2026-10-19
 
 Initial implementation of the d2 Sphinx extension.
 
@@ -34,7 +58,7 @@ Initial implementation of the d2 Sphinx extension.
   `.d2` swap-extension append), and the `mark_image_dark_ready` no-op hook.
 - Link handling (`links.py`): full `:ref:`/`:doc:`/domain-role resolution to
   builder-relative URIs (dropped on the PDF path), `:xlink:` resolution with
-  graceful degradation when `sphinxcontrib-xlink` is absent, scheme-agnostic
+  graceful degradation when `doxtr-xlink` is absent, scheme-agnostic
   raw/custom-scheme passthrough, and an allowlist/denylist scheme policy
   (`javascript`/`data`/`vbscript` stripped by default). Honors the mp-inherited
   own-line `link:` constraint and adds SVG `target="_blank"` post-processing.

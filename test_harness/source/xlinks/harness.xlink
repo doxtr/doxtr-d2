@@ -1,0 +1,4 @@
+# xlink-section-name: Harness Links
+# xlink-section-description: Sample external links used by the doxtr-d2 test harness.
+
+d2-home :: d2 language :: https://d2lang.com/ :: tool:docs

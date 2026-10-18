@@ -12,8 +12,10 @@ Three link kinds are supported (plan §7):
   ``:doc:`` / ``:py:class:``). Resolved into a builder-correct relative URI. On
   the LaTeX/PDF path a relative-file URI is meaningless inside a single PDF, so
   internal xrefs are **dropped** (label kept, no link).
-- **``sphinxcontrib-xlink``** -- ``link: :xlink:`link-id``` resolves to a plain
-  external URL. Degrades gracefully when the ``xlink`` role is not registered.
+- **``doxtr-xlink``** -- ``link: :xlink:`link-id``` resolves to a plain external
+  URL. ids are defined in ``.xlink`` files under ``xlink_directory`` (relative
+  to the Sphinx source dir). Degrades gracefully when ``doxtr-xlink`` is not
+  installed/configured or the id is unknown.
 - **Raw URLs / custom URI schemes** -- any ``link: <uri>`` that is not a role
   passes through, scheme-agnostically (``x-devonthink-item://``, ``mailto:``,
   ``obsidian://``, ``https:``). ``javascript:``/``data:``/``vbscript:`` are an
@@ -27,8 +29,9 @@ covered by :data:`LINK_ROLE_RE` and documented in the README.
 
 from __future__ import annotations
 
+import os
 import re
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from sphinx.errors import NoUri
 
@@ -151,26 +154,67 @@ def _resolve_ref(builder: Any, docname: Optional[str], target: str) -> Optional[
     return uri
 
 
+def _parse_xlink_files(source_dir: str) -> Dict[str, str]:
+    """Parse ``.xlink`` files under *source_dir* into an ``id -> url`` map.
+
+    Mirrors ``doxtr-xlink``'s own parsing: each non-comment, non-blank line is
+    ``id :: title :: url`` (an optional 4th ``:: tags`` field is ignored). Nested
+    ``.xlink`` metadata directories are skipped, matching the library. Malformed
+    lines are skipped silently -- ``doxtr-xlink`` itself warns about them at
+    build time, so we do not duplicate the diagnostics here.
+    """
+    links: Dict[str, str] = {}
+    for root, dirs, files in os.walk(source_dir):
+        if ".xlink" in dirs:
+            dirs.remove(".xlink")
+        for filename in files:
+            if not filename.endswith(".xlink"):
+                continue
+            try:
+                with open(
+                    os.path.join(root, filename), "r", encoding="utf-8-sig"
+                ) as handle:
+                    for line in handle:
+                        clean = line.strip()
+                        if not clean or clean.startswith("#"):
+                            continue
+                        if " :: " not in clean:
+                            continue
+                        parts = [p.strip() for p in clean.split(" :: ", 3)]
+                        # ``id :: title :: url`` (tags optional) -> url is parts[2].
+                        if len(parts) >= 3 and parts[0]:
+                            links[parts[0]] = parts[2]
+            except OSError:
+                # Unreadable file -> treat as absent (graceful degradation).
+                continue
+    return links
+
+
 def _resolve_xlink(builder: Any, target: str) -> Optional[str]:
     """Resolve a ``:xlink:`id``` target to an external URL.
 
-    Reads ``sphinxcontrib-xlink``'s ``xlink`` config mapping when present;
-    returns ``None`` (graceful degradation) when xlink is not installed or the
-    id is unknown.
+    Reads ``doxtr-xlink``'s ``.xlink`` files (under ``xlink_directory`` relative
+    to the Sphinx source dir) when present; returns ``None`` (graceful
+    degradation) when doxtr-xlink is not installed/configured or the id is
+    unknown.
     """
     config = getattr(builder, "config", None)
-    if config is None:
+    env = getattr(builder, "env", None)
+    if config is None or env is None:
         return None
-    xlink_map = getattr(config, "xlink", None)
-    if not xlink_map:
+    srcdir = getattr(env, "srcdir", None)
+    if not srcdir:
         return None
-    entry = xlink_map.get(target)
-    if not entry:
+    # ``xlink_directory`` defaults to 'xlinks' in doxtr-xlink; absence of the
+    # config value means the extension is not loaded -> degrade gracefully.
+    xlink_directory = getattr(config, "xlink_directory", None)
+    if not xlink_directory:
         return None
-    # sphinxcontrib-xlink stores (url, caption) tuples; accept a bare string too.
-    if isinstance(entry, (tuple, list)) and entry:
-        return str(entry[0])
-    return str(entry)
+    source_dir = os.path.normpath(os.path.join(srcdir, xlink_directory))
+    if not os.path.isdir(source_dir):
+        return None
+    url = _parse_xlink_files(source_dir).get(target)
+    return url or None
 
 
 def rewrite_links(
@@ -251,7 +295,7 @@ def _rewrite_role(
         if uri is None:
             warnings.append(
                 "d2 :xlink: target %r could not be resolved (is "
-                "sphinxcontrib-xlink installed and configured?); link dropped"
+                "doxtr-xlink installed and configured?); link dropped"
                 % (target,)
             )
             return "%s# xlink %r unresolved" % (indent, target)
