@@ -4,10 +4,67 @@ All notable changes to **doxtr-d2** are documented here. The format is loosely
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
-## [0.2.0] — 2026-10-19
+## [0.4.0] — 2026-11-30
+
+### Added
+
+- **Universal `doxtr-theme-core` integration.** `doxtr_d2.darkmode` now integrates
+  with `doxtr-theme-core` alongside `doxtr-pdf-theme-core` so shared brand
+  semantic palettes and dark-mode resolution apply across HTML, PDF, and EPUB
+  themes.
+- **Confluence builder support & Python >=3.10.** Includes `doxtr_d2/confluence.py`
+  and drops Python 3.8/3.9 (superseding unreleased `-dev` tag `0.3.0`).
+
+## [0.2.1] — 2026-11-11
+
+### Fixed
+
+- **d2 diagrams are no longer silently dropped from `confluence` builds.** The
+  extension emitted a custom `d2node` with per-builder translator visitors for
+  `html`, `latex`, `text`, `man` and `texinfo` only, so
+  `sphinxcontrib-confluencebuilder` (which has no `d2node` visitor) dropped
+  every diagram — even though `formats.py` already declared `confluence → png`.
+
+### Added
+
+- New `doxtr_d2/confluence.py` module registering a `SphinxPostTransform`
+  restricted to the `confluence`/`singleconfluence` builders. It runs in the
+  resolve phase (before the Confluence asset manager scans the doctree for
+  `image` nodes), renders each `d2node` to a raster image under the builder
+  image dir, and replaces the node with a real `image` node so the diagram is
+  uploaded as a page attachment and referenced from the Confluence storage
+  format. Non-embeddable resolved formats fall back to `png`; `svg` is kept
+  when explicitly resolved. The registration is import-guarded and a no-op for
+  every other builder.
+
+## [0.3.0] — 2026-11-11
+
+### Added
+
+- **Confluence builder support for d2 diagrams.** New `doxtr_d2/confluence.py`
+  module registering a `SphinxPostTransform` restricted to the
+  `confluence`/`singleconfluence` builders. It runs in the resolve phase
+  (before the Confluence asset manager scans the doctree for `image` nodes),
+  renders each `d2node` to a raster image under the builder image dir, and
+  replaces the node with a real `image` node so the diagram is uploaded as a
+  page attachment and referenced from the Confluence storage format.
+  Non-embeddable resolved formats fall back to `png`; `svg` is kept when
+  explicitly resolved. The registration is import-guarded and a no-op for
+  every other builder.
+
+### Fixed
+
+- **d2 diagrams are no longer silently dropped from `confluence` builds.** The
+  extension emitted a custom `d2node` with per-builder translator visitors for
+  `html`, `latex`, `text`, `man` and `texinfo` only, so
+  `sphinxcontrib-confluencebuilder` (which has no `d2node` visitor) dropped
+  every diagram — even though `formats.py` already declared `confluence → png`.
 
 ### Changed
 
+- **Dropped support for Python 3.8 and 3.9.** The minimum supported version is
+  now Python 3.10. `requires-python` is `>=3.10` and the CI test matrix runs on
+  3.10, 3.11 and 3.12.
 - **Switched the `:xlink:` integration from `sphinxcontrib-xlink` to the
   maintained [`doxtr-xlink`](https://github.com/doxtr/doxtr-xlink).** The
   `[xlink]` extra and the `dev` extra now depend on `doxtr-xlink`. The former

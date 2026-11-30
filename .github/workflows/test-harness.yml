@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Pull container image
-        run: docker pull doxtr/reactor:0.1.8
+        run: docker pull doxtr/reactor:0.1.9
 
       - name: Run test harness (HTML + light/dark PDF Sphinx build)
         run: |
@@ -34,7 +34,7 @@ jobs:
             -e HOST_GID=$(id -g) \
             -v ${{ github.workspace }}:/workspaces/docs \
             -w /workspaces/docs \
-            doxtr/reactor:0.1.8 \
+            doxtr/reactor:0.1.9 \
             bash -c '
               set -euo pipefail
               # The container runs as root, so build output under test_harness/
@@ -75,7 +75,7 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/workspaces/docs \
             -w /workspaces/docs \
-            doxtr/reactor:0.1.8 \
+            doxtr/reactor:0.1.9 \
             bash -c '
               set -euo pipefail
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \

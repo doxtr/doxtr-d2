@@ -38,13 +38,22 @@ logger = sphinx_logging.getLogger(__name__)
 # --------------------------------------------------------------------------- #
 
 try:  # pragma: no cover - exercised via presence/absence in the harness
-    import doxtr_pdf_theme_core as _core  # noqa: F401
-    from doxtr_pdf_theme_core import (
-        get_dark_mode_context,
-        is_dark_mode_active,
-        register_dark_swap_directive,
-        mark_image_dark_ready,
-    )
+    try:
+        import doxtr_theme_core as _core  # noqa: F401
+        from doxtr_theme_core import (
+            get_dark_mode_context,
+            is_dark_mode_active,
+            register_dark_swap_directive,
+            mark_image_dark_ready,
+        )
+    except ImportError:
+        import doxtr_pdf_theme_core as _core  # noqa: F401
+        from doxtr_pdf_theme_core import (
+            get_dark_mode_context,
+            is_dark_mode_active,
+            register_dark_swap_directive,
+            mark_image_dark_ready,
+        )
 
     HAVE_CORE = True
 except ImportError:
@@ -129,7 +138,10 @@ def relative_luminance(hex_color: str) -> float:
     """
     if HAVE_CORE:
         try:  # pragma: no cover - depends on core presence
-            from doxtr_pdf_theme_core.utils import _get_luminance
+            try:
+                from doxtr_theme_core.colors import _get_luminance
+            except ImportError:
+                from doxtr_pdf_theme_core.utils import _get_luminance
 
             return _get_luminance(hex_color)
         except (ImportError, AttributeError, TypeError) as exc:

@@ -8,7 +8,7 @@ dynamic = ["version"]
 authors = [{ name="Jens Frey" }]
 description = "Sphinx extension that renders d2 diagrams, with first-class doxtr-pdf-theme-core PDF integration."
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 dependencies = [
     "sphinx>=5.0",
 ]
@@ -27,7 +27,7 @@ classifiers = [
 # register_dark_swap_directive, mark_image_dark_ready) are exported since
 # 1.1.9, so the floor is >=1.1.9 (the plan's >=1.1.10 was tentative; 1.1.9 is
 # the earliest release confirmed to export all four — see CHANGELOG).
-theme = ["doxtr-pdf-theme-core>=1.1.9"]
+theme = ["doxtr-theme-core>=0.1.0", "doxtr-pdf-theme-core>=1.1.9"]
 xlink = ["doxtr-xlink"]
 # Aggregate of all runtime optional integrations (theme + xlink). Excludes the
 # dev/test tooling; use the `dev` extra (or `all,dev`) for that.

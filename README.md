@@ -11,7 +11,7 @@ automatically so diagrams use the same colors the theme computed for the page.
 
 ## Requirements
 
-- Python ≥ 3.8
+- Python ≥ 3.10
 - Sphinx ≥ 5.0
 - The external [`d2`](https://d2lang.com/tour/install) binary on `PATH`
   (or point `d2_binary` at it). Verified against **d2 v0.9.0**.

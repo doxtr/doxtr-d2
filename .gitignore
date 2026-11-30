@@ -1,7 +1,6 @@
 .DS_Store
-
-# Coding agent / LLM tooling (never tracked here)
-.pi/
+.pi/npm
+.pi-subagents
 
 # Python
 __pycache__/
@@ -60,3 +59,9 @@ Thumbs.db
 .coverage.*
 htmlcov/
 coverage.xml
+
+# Plans / internal notes
+plans
+
+# Local reference copy of upstream source (not tracked)
+master-repo

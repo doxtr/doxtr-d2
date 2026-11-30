@@ -23,6 +23,7 @@ from typing import Any, Dict
 from sphinx.util import logging as sphinx_logging
 
 from . import darkmode
+from . import confluence
 from .directive import D2Directive
 from .errors import D2Error
 from .formats import DEFAULT_BUILDER_FORMATS
@@ -35,7 +36,7 @@ from .nodes import (
     texinfo_visit_d2node,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.4.0"
 
 __all__ = ["setup", "__version__", "D2Error", "d2node", "D2Directive"]
 
@@ -96,6 +97,12 @@ def setup(app: Any) -> Dict[str, Any]:
     )
 
     _register_config_values(app)
+
+    # Confluence builder support. The confluence builder has no d2node visitor
+    # and uploads images as attachments discovered by a pre-translation doctree
+    # scan, so a post-transform rewrites d2node -> image for it (no-op for every
+    # other builder).
+    confluence.register(app)
 
     # Soft theme-core integration (plan §8). Guarded on ImportError only; a
     # version-skew (core present, symbol missing) is a warning, not silent
