@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Pull container image
-        run: docker pull doxtr/reactor:0.1.9
+        run: docker pull doxtr/reactor:latest
 
       - name: Run test harness (HTML + light/dark PDF Sphinx build)
         run: |
@@ -34,7 +34,7 @@ jobs:
             -e HOST_GID=$(id -g) \
             -v ${{ github.workspace }}:/workspaces/docs \
             -w /workspaces/docs \
-            doxtr/reactor:0.1.9 \
+            doxtr/reactor:latest \
             bash -c '
               set -euo pipefail
               # The container runs as root, so build output under test_harness/
@@ -64,7 +64,7 @@ jobs:
               # is the earliest release exporting the four integration APIs.
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
                 || pip install -e /workspaces/docs
-              pip install "doxtr-pdf-theme-core>=1.1.9" doxtr-xlink --upgrade || true
+              pip install "doxtr-theme-core>=0.5.0" "doxtr-epub-theme-core>=0.4.0" "doxtr-pdf-theme-core>=2.2.0" doxtr-xlink --upgrade || true
 
               cd test_harness
               python test_runner.py
@@ -75,12 +75,12 @@ jobs:
           docker run --rm \
             -v ${{ github.workspace }}:/workspaces/docs \
             -w /workspaces/docs \
-            doxtr/reactor:0.1.9 \
+            doxtr/reactor:latest \
             bash -c '
               set -euo pipefail
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
                 || pip install -e /workspaces/docs
-              pip install pytest pytest-cov "doxtr-pdf-theme-core>=1.1.9" --upgrade || true
+              pip install pytest pytest-cov "doxtr-theme-core>=0.5.0" "doxtr-epub-theme-core>=0.4.0" "doxtr-pdf-theme-core>=2.2.0" --upgrade || true
               python -m pytest tests/ -v --tb=short
             '
 

@@ -73,7 +73,7 @@ def _merge_options(node: d2node, config: Any) -> Dict[str, Any]:
 
 
 def _build_final_script(
-    node: d2node, builder: Any, fmt: str
+    node: d2node, builder: Any, fmt: str, *, force_dark: bool = False
 ) -> Tuple[bytes, Dict[str, Any]]:
     """Assemble the exact stdin bytes for d2 and the resolved render options.
 
@@ -107,7 +107,11 @@ def _build_final_script(
         getattr(builder.env, "_doxtr_dark_source_swapped", False)
     )
     prefix, base_theme = darkmode.build_injection(
-        builder, config, dict(node_options), dark_source_swapped=dark_swapped
+        builder,
+        config,
+        dict(node_options),
+        dark_source_swapped=dark_swapped,
+        force_dark=force_dark,
     )
     if prefix:
         script = prefix + script
@@ -127,7 +131,9 @@ def _build_final_script(
     return script.encode("utf-8"), resolved
 
 
-def _render_to_image(node: d2node, builder: Any, fmt: str) -> Optional[str]:
+def _render_to_image(
+    node: d2node, builder: Any, fmt: str, *, force_dark: bool = False
+) -> Optional[str]:
     """Render *node* to *fmt* and return the image path relative to the image dir.
 
     Returns ``None`` (and logs a warning) on a d2 failure unless ``d2_strict``
@@ -150,7 +156,7 @@ def _render_to_image(node: d2node, builder: Any, fmt: str) -> Optional[str]:
                 "%s; falling back to %r", fmt_error, fmt, location=location
             )
 
-    stdin_bytes, resolved = _build_final_script(node, builder, fmt)
+    stdin_bytes, resolved = _build_final_script(node, builder, fmt, force_dark=force_dark)
 
     # Validate the resolved layout engine against the allowed set (plan §9).
     layout_error = formats.validate_layout(resolved.get("layout"), config)
@@ -202,7 +208,7 @@ def _render_to_image(node: d2node, builder: Any, fmt: str) -> Optional[str]:
     # warning (removed in Sphinx 11) that would otherwise trip ``-W`` builds;
     # fall back to the public accessor on older Sphinx that lacks ``_app``.
     app = getattr(builder, "_app", None) or getattr(builder, "app", None)
-    darkmode.mark_rendered_image_dark_ready(app, out_name)
+    darkmode.mark_rendered_image_dark_ready(app, out_name, force=force_dark)
 
     return out_name
 
@@ -221,7 +227,7 @@ def _image_uri(builder: Any, out_name: str) -> str:
 
 
 def html_visit_d2node(self, node: d2node) -> None:
-    """Render to svg/png and emit an ``<object>`` (svg) or ``<img>`` (raster)."""
+    """Render to svg/png and emit an ``<object>`` (html svg) or ``<img>`` (epub/raster)."""
     builder = self.builder
     fmt = formats.resolve_format(builder.name, node.get("options", {}), builder.config)
 
@@ -248,20 +254,66 @@ def html_visit_d2node(self, node: d2node) -> None:
     if align:
         self.body.append('<div class="align-%s">' % align)
 
-    if fmt == "svg":
+    is_epub = str(getattr(builder, "name", "") or "").lower().startswith("epub")
+    if is_epub or fmt != "svg":
+        # Apple Books and other EPUB3 readers handle <img> far more reliably than
+        # <object type="image/svg+xml">, including dark-mode CSS/class switching.
+        self.body.append(
+            '<img src="%s" alt="%s"%s />'
+            % (self.encode(uri), self.encode(alt), class_attr)
+        )
+    else:
         # <object> keeps SVG interactivity (links); alt text is the fallback.
         self.body.append(
             '<object type="image/svg+xml" data="%s"%s>%s</object>'
             % (self.encode(uri), class_attr, self.encode(alt))
         )
-    else:
-        self.body.append(
-            '<img src="%s" alt="%s"%s />'
-            % (self.encode(uri), self.encode(alt), class_attr)
-        )
 
     if align:
         self.body.append("</div>")
+
+    if is_epub:
+        config = builder.config
+        has_epub_core = hasattr(config, "doxtr_epub_dark_images")
+        raw_scheme = str(getattr(config, "doxtr_color_scheme", "auto") or "auto").strip().lower()
+        is_dark_build = (
+            darkmode.dark_injection_active(builder, config)
+            or raw_scheme == "dark"
+            or bool(getattr(config, "doxtr_dark_mode", False))
+        )
+        opt_out = bool(
+            set(css_class)
+            & {"no-auto-image-adapt", "only-light", "only-dark", "doxtr-img-light", "doxtr-img-dark"}
+        )
+        if (
+            has_epub_core
+            and bool(getattr(config, "doxtr_epub_dark_images", True))
+            and raw_scheme == "auto"
+            and not is_dark_build
+            and not opt_out
+        ):
+            stem, ext = os.path.splitext(out_name)
+            dark_sibling_name = f"{stem}-dark{ext}"
+            image_dir = os.path.join(builder.outdir, builder.imagedir)
+            dark_sibling_path = os.path.join(image_dir, dark_sibling_name)
+            built_dark = getattr(builder, "_doxtr_d2_dark_siblings", None)
+            if not isinstance(built_dark, set):
+                built_dark = set()
+                builder._doxtr_d2_dark_siblings = built_dark
+            if dark_sibling_name not in built_dark:
+                dark_rendered_name = _render_to_image(node, builder, fmt, force_dark=True)
+                if dark_rendered_name and dark_rendered_name != dark_sibling_name:
+                    src_p = os.path.join(image_dir, dark_rendered_name)
+                    if os.path.isfile(src_p):
+                        os.replace(src_p, dark_sibling_path)
+                built_dark.add(dark_sibling_name)
+            env = getattr(builder, "env", None)
+            if env is not None and os.path.isfile(dark_sibling_path):
+                native_set = getattr(env, "_doxtr_epub_native_dark_siblings", None)
+                if not isinstance(native_set, set):
+                    native_set = set(native_set or ())
+                native_set.add(dark_sibling_name)
+                env._doxtr_epub_native_dark_siblings = native_set
 
     raise docutils_nodes.SkipNode
 

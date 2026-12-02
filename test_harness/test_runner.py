@@ -172,7 +172,7 @@ def _check_n7_background(html_dir: Path) -> None:
         return
 
     image_dir = html_dir / "_images"
-    svgs = sorted(image_dir.glob("d2-*.svg")) if image_dir.is_dir() else []
+    svgs = sorted(s for s in image_dir.glob("d2-*.svg") if not s.stem.endswith("-dark")) if image_dir.is_dir() else []
     if not svgs:
         raise SystemExit(
             "harness failed: adaptation active (actual_page=%s) but no rendered "

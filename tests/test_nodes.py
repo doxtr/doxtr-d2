@@ -136,7 +136,7 @@ def test_strict_mode_raises_on_bad_script(tmp_path):
 
     from doxtr_d2.errors import D2Error
 
-    body = "Title\n=====\n\n.. d2::\n\n   this is >>> not valid d2 @@@\n"
+    body = "Title\n=====\n\n.. d2::\n\n   a -> {\n"
     with pytest.raises((SphinxError, D2Error)):
         _build(tmp_path, body, "html", conf_extra="d2_strict = True\n")
 
@@ -205,3 +205,87 @@ def test_renderer_backend_seam_is_used(tmp_path, monkeypatch):
     assert calls["n"] == 1, "visitor did not call render.render_backend"
     html = (out / "index.html").read_text(encoding="utf-8")
     assert "d2-fake.svg" in html
+
+
+@_skip_no_d2
+def test_epub_emits_img_and_paired_native_dark_svg(tmp_path):
+    # Standalone epub without theme core: emits <img src="_images/d2-*.svg" />, not <object>
+    plain_dir = tmp_path / "plain"
+    plain_dir.mkdir()
+    out_plain = _build(plain_dir, _INLINE, "epub")
+    xhtml_plain = (out_plain / "index.xhtml").read_text(encoding="utf-8")
+    assert "<object" not in xhtml_plain
+    assert 'src="_images/d2-' in xhtml_plain
+    assert list((out_plain / "_images").glob("d2-*.svg"))
+
+
+@_skip_no_d2
+def test_epub_core_emits_paired_native_dark_svg(tmp_path):
+    import re
+    import zipfile
+
+    pytest.importorskip("doxtr_epub_theme_core")
+
+    def _assert_native_dark_svg(svg_text: str) -> None:
+        m = re.search(
+            r'<rect\b[^>]*fill="#([0-9A-Fa-f]{6})"[^>]*\bfill-N7\b',
+            svg_text,
+        )
+        assert m is not None, "dark d2 SVG missing fill-N7 canvas rect"
+        hex_bg = m.group(1)
+        channels = tuple(int(hex_bg[i : i + 2], 16) for i in (0, 2, 4))
+        assert max(channels) < 0x80, f"expected dark canvas rect fill, got #{hex_bg}"
+        assert ".dark-code{display: none}" not in svg_text
+        if ".dark-code{" in svg_text:
+            assert ".dark-code{display: block}" in svg_text
+
+    # With doxtr_epub_theme_core in auto mode: emits paired native -dark.svg and zero orphans
+    epub_dir = tmp_path / "with_core"
+    epub_dir.mkdir()
+    out_core = _build(
+        epub_dir,
+        _INLINE,
+        "epub",
+        conf_extra=(
+            "extensions = ['doxtr_d2', 'doxtr_epub_theme_core']\n"
+            "epub_theme = 'doxtr_epub_core'\n"
+            "epub_basename = 'd2auto'\n"
+            "doxtr_color_scheme = 'auto'\n"
+        ),
+    )
+    xhtml_core = (out_core / "index.xhtml").read_text(encoding="utf-8")
+    assert "<object" not in xhtml_core
+    assert "doxtr-img-light" in xhtml_core
+    assert "doxtr-img-dark" in xhtml_core
+    svgs = sorted((out_core / "_images").glob("d2-*.svg"))
+    light_svgs = [p for p in svgs if not p.name.endswith("-dark.svg")]
+    dark_svgs = [p for p in svgs if p.name.endswith("-dark.svg")]
+    assert len(light_svgs) == 1
+    assert len(dark_svgs) == 1
+    assert dark_svgs[0].name == f"{light_svgs[0].stem}-dark.svg"
+    with zipfile.ZipFile(out_core / "d2auto.epub") as zf:
+        arch_xhtml = zf.read("index.xhtml").decode("utf-8")
+        assert f'src="_images/{light_svgs[0].name}"' in arch_xhtml
+        assert f'src="_images/{dark_svgs[0].name}"' in arch_xhtml
+        light_svg_text = zf.read(f"_images/{light_svgs[0].name}").decode("utf-8")
+        dark_svg_text = zf.read(f"_images/{dark_svgs[0].name}").decode("utf-8")
+        assert dark_svg_text != light_svg_text
+        _assert_native_dark_svg(dark_svg_text)
+
+    # Rebuilding into the same outdir over a stale -dark.svg overwrites it with native dark SVG
+    dark_svgs[0].write_text('<svg xmlns="http://www.w3.org/2000/svg"><!-- stale --></svg>', encoding="utf-8")
+    from sphinx.application import Sphinx
+
+    app2 = Sphinx(
+        srcdir=str(epub_dir / "src"),
+        confdir=str(epub_dir / "src"),
+        outdir=str(out_core),
+        doctreedir=str(epub_dir / "dt2"),
+        buildername="epub",
+        warningiserror=False,
+        status=None,
+    )
+    app2.build()
+    refreshed = dark_svgs[0].read_text(encoding="utf-8")
+    assert "<!-- stale -->" not in refreshed
+    _assert_native_dark_svg(refreshed)

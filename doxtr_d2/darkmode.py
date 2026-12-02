@@ -27,6 +27,7 @@ the visitors import cleanly.
 
 from __future__ import annotations
 
+import os
 from typing import Any, Dict, Optional, Tuple
 
 from sphinx.util import logging as sphinx_logging
@@ -279,24 +280,76 @@ def resolve_dark_context(config: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
-def mark_rendered_image_dark_ready(app: Any, filename: str) -> None:
-    """Tell the core its raster dark pipeline should skip *filename*.
+def resolve_theme_dark_context(config: Any) -> Optional[Dict[str, Any]]:
+    """Resolve the dark palette context even when active color scheme is ``auto``.
 
-    A true no-op for PDF/SVG (excluded from the core's recolour set) and in
-    light builds; wrapped so a missing core / version skew never breaks a build.
-    Pass the Sphinx ``app`` (``self.builder.app``), not ``app.env.app``.
+    Tries ``doxtr_theme_core.resolve_theme_palettes`` first so ``auto`` EPUB
+    builds obtain the exact same WCAG-checked dark palette as dark builds,
+    falling back to ``resolve_dark_context`` or ``get_dark_palette``.
     """
-    if not HAVE_CORE or mark_image_dark_ready is None:
-        return
-    try:  # pragma: no cover - depends on core presence
-        mark_image_dark_ready(app, filename)
+    try:
+        from doxtr_theme_core import resolve_theme_palettes
+
+        _, _, dark_pal, _, _, _ = resolve_theme_palettes(config)
+        if isinstance(dark_pal, dict) and dark_pal:
+            return {
+                "active": True,
+                "strategy": "invert",
+                "palette": dark_pal,
+                "page_color": dark_pal.get("page"),
+                "text_color": dark_pal.get("text"),
+            }
+    except (ImportError, AttributeError, TypeError, ValueError) as exc:
+        logger.debug("doxtr-d2: resolve_theme_palettes unavailable (%s)", exc)
+
+    ctx = resolve_dark_context(config)
+    if ctx and ctx.get("active") and ctx.get("palette"):
+        return ctx
+
+    try:
+        from doxtr_pdf_theme_core import get_dark_palette
+
+        pal = get_dark_palette(config)
+        if isinstance(pal, dict) and pal:
+            return {
+                "active": True,
+                "strategy": "invert",
+                "palette": pal,
+                "page_color": pal.get("page"),
+                "text_color": pal.get("text"),
+            }
     except (ImportError, AttributeError, TypeError) as exc:
-        # Narrow guard (plan §8.1): tolerate a version-skew signature change
-        # only; do not mask an unexpected failure from the core call.
-        logger.debug(
-            "doxtr-d2: mark_image_dark_ready unavailable (%s); skipping",
-            exc,
-        )
+        logger.debug("doxtr-d2: get_dark_palette unavailable (%s)", exc)
+    return ctx
+
+
+def mark_rendered_image_dark_ready(app: Any, filename: str, *, force: bool = False) -> None:
+    """Tell the core its dark image pipeline should skip *filename*."""
+    if HAVE_CORE and mark_image_dark_ready is not None:
+        try:  # pragma: no cover - depends on core presence
+            mark_image_dark_ready(app, filename)
+        except (ImportError, AttributeError, TypeError) as exc:
+            # Narrow guard (plan §8.1): tolerate a version-skew signature change
+            # only; do not mask an unexpected failure from the core call.
+            logger.debug(
+                "doxtr-d2: mark_image_dark_ready unavailable (%s); skipping",
+                exc,
+            )
+    if app is not None and filename:
+        dark_active = bool(force)
+        if not dark_active and HAVE_CORE and is_dark_mode_active is not None:
+            try:
+                dark_active = bool(is_dark_mode_active(getattr(app, "config", None)))
+            except (AttributeError, TypeError):
+                dark_active = False
+        if dark_active:
+            env = getattr(app, "env", None)
+            if env is not None:
+                marked = getattr(env, "_doxtr_dark_substituted", None)
+                if not isinstance(marked, set):
+                    marked = set(marked or ())
+                marked.add(os.path.basename(filename))
+                env._doxtr_dark_substituted = marked
 
 
 def ensure_d2_swap_extension(app: Any, config: Any) -> None:
@@ -364,8 +417,12 @@ def dark_injection_active(builder: Any, config: Any) -> bool:
         return False
     if not getattr(config, "d2_use_theme_core_palette", True):
         return False
-    builder_name = getattr(builder, "name", "")
-    if builder_name != "latex" and not getattr(config, "d2_dark_html", False):
+    builder_name = str(getattr(builder, "name", "") or "").lower()
+    if (
+        builder_name != "latex"
+        and not builder_name.startswith("epub")
+        and not getattr(config, "d2_dark_html", False)
+    ):
         return False
     try:  # pragma: no cover - depends on core presence
         return bool(is_dark_mode_active(config))
@@ -392,6 +449,7 @@ def build_injection(
     node_options: Dict[str, Any],
     *,
     dark_source_swapped: bool = False,
+    force_dark: bool = False,
 ) -> Tuple[str, int]:
     """Resolve the d2 script prefix and base ``--theme`` for a render.
 
@@ -407,13 +465,17 @@ def build_injection(
     - Light: base = ``d2_theme``; the only possible override is the light-mode
       page-background match (plan §8.5) when the core adapts a non-white page.
     """
-    dark = dark_injection_active(builder, config)
+    dark = True if force_dark else dark_injection_active(builder, config)
     base_theme = resolve_base_theme(node_options, config, dark=dark)
 
     overrides: Dict[str, str] = {}
 
     if dark and not dark_source_swapped:
-        ctx = resolve_dark_context(config)
+        ctx = (
+            resolve_theme_dark_context(config)
+            if force_dark
+            else resolve_dark_context(config)
+        )
         if ctx and ctx.get("active"):
             overrides = build_theme_overrides(ctx)
 
@@ -425,7 +487,7 @@ def build_injection(
 
     # Page-background match (both light and dark) -- exact N7 match to the
     # resolved page color when the core adapts a non-white page.
-    if getattr(config, "d2_match_page_background", True):
+    if not force_dark and getattr(config, "d2_match_page_background", True):
         page = _resolved_page_color(config)
         if page:
             overrides["N7"] = page

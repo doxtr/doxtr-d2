@@ -261,3 +261,29 @@ def test_core_capabilities_shape():
     caps = darkmode.core_capabilities()
     # Either empty (core absent) or a full map of the required symbols.
     assert caps == {} or set(caps) == set(darkmode.REQUIRED_CORE_SYMBOLS)
+
+
+def test_dark_injection_active_for_epub(monkeypatch):
+    if not darkmode.HAVE_CORE or darkmode.is_dark_mode_active is None:
+        return
+    monkeypatch.setattr(darkmode, "is_dark_mode_active", lambda c: True)
+    config = FakeConfig(d2_use_theme_core_palette=True, d2_dark_html=False)
+    assert darkmode.dark_injection_active(FakeBuilder(name="epub"), config) is True
+    assert darkmode.dark_injection_active(FakeBuilder(name="html"), config) is False
+
+
+def test_build_injection_force_dark_preserves_dark_n7(monkeypatch):
+    monkeypatch.setattr(darkmode, "dark_injection_active", lambda b, c: False)
+    monkeypatch.setattr(darkmode, "resolve_theme_dark_context", lambda c: _CTX)
+    config = FakeConfig(
+        d2_theme=0,
+        d2_dark_theme=200,
+        d2_match_page_background=True,
+        doxtr_adaptation_state={"active": True, "actual_page": "#FAF8FC"},
+    )
+    builder = FakeBuilder(name="epub", config=config)
+    prefix, base = darkmode.build_injection(builder, config, {}, force_dark=True)
+    assert base == 200
+    assert "theme-overrides: {" in prefix
+    assert 'N7: "#1A1A1A"' in prefix
+    assert "#FAF8FC" not in prefix

@@ -4,6 +4,14 @@ All notable changes to **doxtr-d2** are documented here. The format is loosely
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.4.1] — 2026-12-02
+
+### Fixed
+
+- **Apple Books / EPUB `auto` dark-mode `-dark` diagram emission.** Emit dual
+  light and dark D2 diagram assets during EPUB builds so Apple Books and dark
+  EPUB readers render the dark variant automatically.
+
 ## [0.4.0] — 2026-11-30
 
 ### Added
