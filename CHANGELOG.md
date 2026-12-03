@@ -4,6 +4,44 @@ All notable changes to **doxtr-d2** are documented here. The format is loosely
 based on [Keep a Changelog](https://keepachangelog.com/), and the project
 adheres to [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] — 2026-12-03
+
+### Added
+
+- **Interactive HTML multi-board viewer (new default: `d2_multiboard_svg = "interactive"`).**
+  Multi-board D2 compositions (`layers`, `scenarios`, `steps`, including nested
+  layers and empty-root diagrams) now compile into a self-contained inline
+  HTML/SVG drill-down widget with zero external JS dependencies:
+  - Click linked shapes directly in the SVG (e.g. `link: layers.doxtr_shop`)
+    to drill down in-place without opening tabs or generating PDFs.
+  - Automatic toolbar with **Back**, **Up**, clickable **Breadcrumbs**,
+    **Layers** quick-drill pills, **Scenarios** selector tabs, and **Steps**
+    `Prev`/`Next` stepper + keyboard shortcuts (`Esc`, `ArrowLeft`/`ArrowRight`).
+  - Native light/dark theme switching (`build_interactive_html_injection` +
+    `adapt_svg_dark_media`) wired to `doxtr-html-theme-core`
+    (`data-color-scheme`) and OS `prefers-color-scheme`, keeping the currently
+    open board intact across theme switches.
+- **Level-by-level static expansion for non-HTML formats (`d2_multiboard_static = "expand"`, default).**
+  New `static_expand` `SphinxPostTransform` expands multi-board diagrams into
+  sequential sibling figures ordered breadth-first (Overview → Level 1 → Level 2
+  → …) across LaTeX/PDF (`\sphinxincludegraphics[page=k,...]`), EPUB (with
+  paired `-dark.svg` variants and zero JavaScript), Confluence (flat per-board
+  PNG attachments), Texinfo, and `text`/`man` placeholders.
+- **Per-directive `:multiboard:` option** (`interactive`/`animate`/`root`/`expand`/`error`).
+- **New `doxtr_d2.boards` and `doxtr_d2.interactive` modules**, plus static
+  frontend assets `doxtr-d2-interactive.js` / `doxtr-d2-interactive.css`
+  (loaded exclusively on HTML-family builders).
+- **`render_d2_multiboard` & `render_multiboard_backend` seam** caching board
+  trees outside `_images/` under `doctreedir/d2-multiboard-cache`.
+
+### Changed
+
+- Default `d2_multiboard_svg` changed from `"animate"` to `"interactive"`
+  (`:animate_interval:` > 0 and explicit `:target:` continue to override it).
+- Multi-board PDF diagrams without `:target:` now expand all boards in
+  level-by-level BFS order instead of emitting only page 1 with a warning
+  (restore previous behavior via `d2_multiboard_static = "root"`).
+
 ## [0.4.1] — 2026-12-02
 
 ### Fixed

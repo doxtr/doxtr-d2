@@ -147,6 +147,54 @@ def test_build_argv_empty_target_selects_root():
     assert "--target=" in argv
 
 
+def test_build_argv_no_xml_tag_and_salt():
+    argv = render.build_argv(
+        "d2",
+        "/o.svg",
+        {},
+        timeout=1,
+        no_xml_tag=True,
+        salt="abc123",
+    )
+    assert "--no-xml-tag" in argv
+    assert "--salt=abc123" in argv
+
+
+def test_render_d2_multiboard_directory_and_cache(monkeypatch, tmp_path):
+    _patch_version(monkeypatch)
+    calls = {"n": 0}
+
+    def fake_run(argv, **kwargs):
+        calls["n"] += 1
+        out_path = argv[-1]  # .../out.svg -> d2 creates .../out/
+        out_dir = os.path.splitext(out_path)[0]
+        os.makedirs(out_dir, exist_ok=True)
+        with open(os.path.join(out_dir, "index.svg"), "w", encoding="utf-8") as fh:
+            fh.write("<svg>root</svg>")
+        with open(os.path.join(out_dir, "detail.svg"), "w", encoding="utf-8") as fh:
+            fh.write("<svg>detail</svg>")
+        # Some d2 versions also write a hidden manifest JSON alongside SVGs.
+        with open(
+            os.path.join(out_dir, ".d2-board-output-manifest-v1.json"),
+            "w",
+            encoding="utf-8",
+        ) as fh:
+            fh.write('{"boards": ["index", "detail"]}')
+        return _FakeCompleted(returncode=0)
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    key1, files1 = render.render_d2_multiboard(
+        b"layers: { detail: { a -> b } }", "svg", {"pad": 40}, str(tmp_path)
+    )
+    key2, files2 = render.render_d2_multiboard(
+        b"layers: { detail: { a -> b } }", "svg", {"pad": 40}, str(tmp_path)
+    )
+    assert key1 == key2
+    assert set(files1) == {"index.svg", "detail.svg"}
+    assert files1 == files2
+    assert calls["n"] == 1
+
+
 def test_build_argv_fonts():
     argv = render.build_argv(
         "d2", "/o.svg", {}, fonts={"regular": "/f/reg.ttf"}, timeout=1

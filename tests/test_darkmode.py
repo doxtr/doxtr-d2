@@ -287,3 +287,24 @@ def test_build_injection_force_dark_preserves_dark_n7(monkeypatch):
     assert "theme-overrides: {" in prefix
     assert 'N7: "#1A1A1A"' in prefix
     assert "#FAF8FC" not in prefix
+
+
+def test_build_interactive_html_injection_embeds_light_and_dark(monkeypatch):
+    monkeypatch.setattr(darkmode, "dark_injection_active", lambda b, c: False)
+    monkeypatch.setattr(darkmode, "resolve_theme_dark_context", lambda c: _CTX)
+    config = FakeConfig(
+        d2_theme=0,
+        d2_dark_theme=200,
+        d2_use_theme_core_palette=True,
+        d2_match_page_background=True,
+        doxtr_adaptation_state={"active": True, "actual_page": "#F5F0E8"},
+    )
+    builder = FakeBuilder(name="html", config=config)
+    prefix, base = darkmode.build_interactive_html_injection(builder, config, {})
+    assert base == 0
+    assert "theme-id: 0" in prefix
+    assert "dark-theme-id: 200" in prefix
+    assert "theme-overrides: {" in prefix
+    assert "#F5F0E8" in prefix
+    assert "dark-theme-overrides: {" in prefix
+    assert "#1A1A1A" in prefix

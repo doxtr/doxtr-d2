@@ -125,6 +125,22 @@ def test_single_board_unchanged():
     assert warn is None
 
 
+def test_multiboard_svg_interactive_default():
+    config = FakeConfig(d2_multiboard_svg="interactive")
+    opts, warn = formats.resolve_multiboard(
+        "layers: {}", "svg", {"animate_interval": 0}, config
+    )
+    assert not opts.get("animate_interval")
+    assert "target" not in opts
+    assert warn is None
+    assert (
+        formats.resolve_multiboard_mode(
+            "layers: {}", "svg", {}, config, builder_name="html"
+        )
+        == "interactive"
+    )
+
+
 def test_multiboard_svg_animate_default():
     config = FakeConfig(d2_multiboard_svg="animate")
     opts, warn = formats.resolve_multiboard(
@@ -191,13 +207,26 @@ def test_multiboard_svg_error_policy_warns():
     assert warn and "root board" in warn
 
 
-def test_multiboard_pdf_warns_when_no_target():
-    config = FakeConfig()
+def test_multiboard_pdf_warns_when_root_and_no_target():
+    config = FakeConfig(d2_multiboard_static="root")
     opts, warn = formats.resolve_multiboard("layers: {}", "pdf", {}, config)
     # PDF: target is left UNSET so d2 emits a valid multipage PDF (--target=''
     # errors on paged export); LaTeX embeds page 1.
     assert "target" not in opts
     assert warn and "first board" in warn
+
+
+def test_multiboard_pdf_expand_default_no_warning():
+    config = FakeConfig(d2_multiboard_static="expand")
+    opts, warn = formats.resolve_multiboard("layers: {}", "pdf", {}, config)
+    assert "target" not in opts
+    assert warn is None
+    assert (
+        formats.resolve_multiboard_mode(
+            "layers: {}", "pdf", {}, config, builder_name="latex"
+        )
+        == "expand"
+    )
 
 
 def test_multiboard_pdf_honors_target():

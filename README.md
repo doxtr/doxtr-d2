@@ -84,6 +84,7 @@ diagram.
 | `format` | `svg`/`png`/`pdf`/`gif` | per-directive override of the resolved format |
 | `target` | text | board selector (`--target`), e.g. `layers.x.*` |
 | `animate_interval` | positive int | multi-board animated SVG/GIF interval (ms) |
+| `multiboard` | `interactive`/`animate`/`root`/`expand`/`error` | per-directive multi-board behavior override |
 
 Boolean options follow the common convention: a bare flag or
 `1`/`true`/`yes`/`on` ⇒ `True`; `0`/`false`/`no`/`off` ⇒ `False`.
@@ -109,7 +110,8 @@ wins over the config default.
 | `d2_animate_interval` | `0` | multi-board animated SVG/GIF interval (ms) |
 | `d2_timeout` | `120` | `--timeout=<n>` and the subprocess timeout |
 | `d2_fonts` | `{}` | `{role: ttf-path}` (`regular`/`italic`/`bold`/`semibold`/`mono`/…) |
-| `d2_multiboard_svg` | `"animate"` | SVG multi-board policy: `animate`/`root`/`error` |
+| `d2_multiboard_svg` | `"interactive"` | SVG multi-board policy in HTML: `interactive`/`animate`/`root`/`expand`/`error` |
+| `d2_multiboard_static` | `"expand"` | Static-format multi-board policy (PDF/EPUB/Confluence/PNG): `expand` (level-by-level BFS) / `root` |
 | `d2_builder_formats` | `{}` | per-builder format overrides (merged over the defaults) |
 | `d2_default_format` | `"svg"` | fallback for builders not in the map |
 | `d2_use_theme_core_palette` | `True` | build custom theme-overrides from the core palette |
@@ -206,18 +208,38 @@ By default SVG links get `target="_blank"` (configurable via
 ## Multi-board compositions
 
 d2 compositions (`layers` / `scenarios` / `steps`) declare multiple boards. The
-output must always be a **single file**, never a directory, so the extension
-picks a single-file representation per format:
+extension keeps `_images/` strictly flat (never creating subdirectories there)
+and renders multi-board diagrams appropriately per builder:
 
-- **SVG** — a multi-board SVG written to `foo.svg` becomes a *directory* in d2.
-  To avoid that, `d2_multiboard_svg` selects the policy:
-  - `"animate"` (default) — render an animated SVG (`--animate-interval`).
-  - `"root"` — render the root board only.
-  - `"error"` — warn and fall back to the root board.
-  A `:target:` always selects a specific board and takes precedence.
-- **PDF** — a multi-board diagram renders to a multipage PDF (one board per
-  page). `\includegraphics` embeds **page 1 only**, so set `:target:` to choose
-  a specific board; without it the extension warns and shows the first board.
+- **HTML (`html` / `dirhtml` / `singlehtml`)** — `d2_multiboard_svg` defaults
+  to `"interactive"`, embedding all boards inside an interactive inline SVG
+  viewer:
+  - **Layers drill-down:** click any linked node in the diagram (or use the
+    **Layers** pills) to drill into child layers, with automatic **Back**,
+    **Up**, and **Breadcrumb** controls (supporting arbitrary nesting depth and
+    diagrams with or without a root overview).
+  - **Scenarios & Steps:** switch scenarios via pill tabs and step through
+    sequences with **Prev / Next** buttons or `ArrowLeft` / `ArrowRight` (`Esc`
+    climbs up/back).
+  - **Light / Dark sync:** embeds both light and dark themes + theme-core
+    palette overrides so switching themes in `doxtr-html-theme-core` preserves
+    the active layer/scenario/step.
+  - Other policies: `"animate"` (single animated SVG, also triggered by
+    `:animate_interval:` > 0), `"expand"` (separate level-by-level `<object>`
+    figures), `"root"` (root board only), or `"error"` (warn + root).
+  - An explicit `:target:` (other than `*`) always selects a single board.
+- **Static & non-interactive formats (`latex`, `epub`, `confluence`, `texinfo`,
+  PNG)** — `d2_multiboard_static` defaults to `"expand"`, expanding every board
+  in **breadth-first (level-by-level)** order after the overview (Level 0
+  Overview → Level 1 layers/scenarios/steps → Level 2 nested details → …) as
+  individual captioned figures so no detail is lost:
+  - **PDF (`latex`)** — compiles the multipage PDF once and embeds each board's
+    mapped page via `\sphinxincludegraphics[page=k,...]`.
+  - **EPUB (`epub`)** — emits static `<img>` figures with paired `-dark.svg`
+    variants (zero JavaScript, strict XHTML-safe).
+  - **Confluence** — emits flat per-board PNG attachments in BFS order.
+  - Set `d2_multiboard_static = "root"` (or `:multiboard: root` / `:target:`)
+    to show only one board.
 - **GIF** — an animated multi-board GIF is the natural single-file form.
 
 ## LaTeX / PDF notes

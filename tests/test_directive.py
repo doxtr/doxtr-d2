@@ -125,6 +125,7 @@ def test_options_collected(tmp_path):
         "   :layout: elk\n"
         "   :pad: 50\n"
         "   :sketch:\n"
+        "   :multiboard: expand\n"
         "   :theme: 4\n\n"
         "   a -> b\n"
     )
@@ -134,6 +135,7 @@ def test_options_collected(tmp_path):
     assert opts["layout"] == "elk"
     assert opts["pad"] == 50
     assert opts["sketch"] is True
+    assert opts["multiboard"] == "expand"
     assert opts["theme"] == 4
 
 

@@ -81,7 +81,8 @@ def register(app: Any) -> None:
         default_priority = 400
 
         def run(self, **kwargs: Any) -> None:
-            builder = self.app.builder
+            app_obj = getattr(self.env, "_app", None) or self.app
+            builder = app_obj.builder
             for node in list(self.document.findall(d2node)):
                 _convert_node(node, builder)
 
@@ -97,7 +98,7 @@ def _convert_node(node: d2node, builder: Any) -> None:
         # pdf/gif are not Confluence-embeddable attachments; fall back to png.
         fmt = "png"
 
-    out_name = _render_to_image(node, builder, fmt)
+    out_name = node.get("pre_rendered_file") or _render_to_image(node, builder, fmt)
     if out_name is None:
         # Render failed (already warned by _render_to_image). Drop the node so
         # the Confluence translator does not choke on an unknown d2node.

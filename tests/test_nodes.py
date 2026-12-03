@@ -104,6 +104,17 @@ def test_text_placeholder(tmp_path):
     assert "[d2 diagram: my alt]" in text
 
 
+def test_text_multiboard_lists_boards(tmp_path):
+    body = (
+        "Title\n=====\n\n.. d2::\n   :alt: arch\n\n"
+        "   a -> b\n   layers: {\n     shop: { x -> y }\n   }\n"
+    )
+    out = _build(tmp_path, body, "text")
+    text = (out / "index.txt").read_text(encoding="utf-8")
+    assert "Overview" in text
+    assert "Layer: shop" in text
+
+
 @_skip_no_d2
 def test_file_source_rendered(tmp_path):
     body = "Title\n=====\n\n.. d2:: diagram.d2\n"
@@ -115,7 +126,8 @@ def test_file_source_rendered(tmp_path):
 
 @_skip_no_d2
 def test_multiboard_svg_single_file(tmp_path):
-    # A multi-board diagram must yield a single animated SVG file, not a dir.
+    # Under the 'animate' policy a multi-board diagram yields a single animated
+    # SVG file in _images/, never a directory.
     body = (
         "Title\n=====\n\n.. d2::\n\n"
         "   layers: {\n"
@@ -123,11 +135,252 @@ def test_multiboard_svg_single_file(tmp_path):
         "     two: { c -> d }\n"
         "   }\n"
     )
-    out = _build(tmp_path, body, "html")
+    out = _build(
+        tmp_path,
+        body,
+        "html",
+        conf_extra="d2_multiboard_svg = 'animate'\n",
+    )
     svgs = list((out / "_images").glob("d2-*.svg"))
     assert svgs, "no svg produced for multi-board diagram"
     for svg in svgs:
         assert svg.is_file(), "multi-board produced a directory, not a file"
+
+
+@_skip_no_d2
+def test_multiboard_html_interactive_default(tmp_path):
+    # Default in HTML is the interactive multi-board viewer with layers/scenarios/steps.
+    body = (
+        "Title\n=====\n\n.. d2::\n"
+        "   :caption: System drill-down\n\n"
+        '   doxtr_shop: "doxtr shop" {\n'
+        "     link: layers.doxtr_shop\n"
+        "   }\n"
+        '   login: "login" {\n'
+        "     link: layers.login\n"
+        "   }\n"
+        "   doxtr_shop -> login\n"
+        "   layers: {\n"
+        "     doxtr_shop: {\n"
+        "       frontend -> backend -> db\n"
+        "       backend.link: layers.backend_detail\n"
+        "       layers: {\n"
+        "         backend_detail: {\n"
+        "           api -> worker\n"
+        "         }\n"
+        "       }\n"
+        "     }\n"
+        "     login: {\n"
+        "       keycloak -> db\n"
+        "     }\n"
+        "   }\n"
+        "   scenarios: {\n"
+        "     outage: { login.style.fill: red }\n"
+        "   }\n"
+        "   steps: {\n"
+        "     1: { doxtr_shop -> login: auth }\n"
+        "   }\n"
+    )
+    out = _build(tmp_path, body, "html")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert 'data-doxtr-d2-viewer="true"' in html
+    assert "doxtr-d2-interactive.js" in html
+    assert "doxtr-d2-interactive.css" in html
+    assert (out / "_static" / "doxtr-d2-interactive.js").is_file()
+    assert (out / "_static" / "doxtr-d2-interactive.css").is_file()
+    # Drill-down link rewritten to data-d2-board without target="_blank".
+    assert 'data-d2-board="layers/doxtr_shop/index"' in html
+    assert 'data-board-id="layers/doxtr_shop/backend_detail"' in html
+    assert 'data-board-id="scenarios/outage"' in html
+    assert 'data-board-id="steps/1"' in html
+    # _images/ must remain flat (no d2 directories).
+    images_dir = out / "_images"
+    if images_dir.is_dir():
+        for entry in images_dir.iterdir():
+            assert not entry.is_dir()
+
+
+@_skip_no_d2
+def test_multiboard_latex_expands_level_by_level(tmp_path):
+    body = (
+        "Title\n=====\n\n.. d2::\n"
+        "   :caption: Arch\n\n"
+        "   shop: Shop { link: layers.shop }\n"
+        "   login: Login { link: layers.login }\n"
+        "   layers: {\n"
+        "     shop: {\n"
+        "       web -> api\n"
+        "       api.link: layers.api_inner\n"
+        "       layers: {\n"
+        "         api_inner: { handler -> db }\n"
+        "       }\n"
+        "     }\n"
+        "     login: { keycloak -> db }\n"
+        "   }\n"
+    )
+    out = _build(tmp_path, body, "latex")
+    tex = next(out.glob("*.tex")).read_text(encoding="utf-8")
+    # Every board page should be emitted in BFS level-by-level order:
+    # Level 0: Overview -> Level 1: Shop, Login -> Level 2: api_inner.
+    assert "[page=1," in tex
+    assert "[page=2," in tex
+    assert "[page=3," in tex
+    assert "[page=4," in tex
+    # In DFS order d2 renders: p1=Overview, p2=shop, p3=api_inner, p4=login.
+    # Level-by-level BFS order emits p1 -> p2 -> p4 -> p3!
+    p1 = tex.index("[page=1,")
+    p2 = tex.index("[page=2,")
+    p4 = tex.index("[page=4,")
+    p3 = tex.index("[page=3,")
+    assert p1 < p2 < p4 < p3
+    assert "Overview" in tex
+    assert "Layer: Shop" in tex
+    assert "Layer: Login" in tex
+    assert "api inner" in tex
+
+
+@_skip_no_d2
+def test_multiboard_epub_expands_with_paired_dark_svgs_and_no_js(tmp_path):
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    pytest.importorskip("doxtr_epub_theme_core")
+
+    body = (
+        "Title\n=====\n\n.. d2::\n"
+        "   :caption: Rollout (``layers``, *scenarios*)\n\n"
+        "   layers: {\n"
+        "     canary: { a -> b }\n"
+        "     prod: { c -> d }\n"
+        "   }\n"
+    )
+    warnings = io.StringIO()
+    out = _build(
+        tmp_path,
+        body,
+        "epub",
+        conf_extra=(
+            "extensions = ['doxtr_d2', 'doxtr_epub_theme_core']\n"
+            "epub_theme = 'doxtr_epub_core'\n"
+            "epub_basename = 'mb'\n"
+            "numfig = True\n"
+            "doxtr_color_scheme = 'auto'\n"
+        ),
+        warning=warnings,
+    )
+    assert "Any IDs not assigned" not in warnings.getvalue()
+    xhtml = (out / "index.xhtml").read_text(encoding="utf-8")
+    assert "doxtr-d2-viewer" not in xhtml
+    assert "doxtr-d2-interactive.js" not in xhtml
+    assert "Layer: canary" in xhtml
+    assert "Layer: prod" in xhtml
+
+    with zipfile.ZipFile(out / "mb.epub") as zf:
+        names = zf.namelist()
+        assert not any(n.endswith("doxtr-d2-interactive.js") for n in names)
+        b_svgs = [n for n in names if n.startswith("_images/d2-") and "-b" in n and n.endswith(".svg")]
+        assert len(b_svgs) == 4  # 2 light + 2 paired -dark SVGs
+        for name in names:
+            if name.endswith((".xhtml", ".svg", ".opf", ".xml", ".ncx")):
+                ET.fromstring(zf.read(name))
+
+
+def test_multiboard_confluence_post_transform_expands(tmp_path, monkeypatch):
+    from docutils import nodes as docutils_nodes
+    from sphinx.application import Sphinx
+
+    from doxtr_d2 import confluence, render, static_expand
+
+    # Fake multi-board renderer writing two PNG boards.
+    def fake_mb(stdin_bytes, fmt, resolved, cache_dir, **kwargs):
+        d = tmp_path / "mbcache"
+        d.mkdir(parents=True, exist_ok=True)
+        p0 = d / "index.png"
+        p1 = d / "detail.png"
+        p0.write_bytes(b"\x89PNG\r\n\x1a\n0")
+        p1.write_bytes(b"\x89PNG\r\n\x1a\n1")
+        return "abc123", {"index.png": str(p0), "detail.png": str(p1)}
+
+    monkeypatch.setattr(render, "render_multiboard_backend", fake_mb)
+
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "conf.py").write_text(
+        "extensions = ['doxtr_d2']\nmaster_doc = 'index'\n",
+        encoding="utf-8",
+    )
+    (src / "index.rst").write_text(
+        "Title\n=====\n\n.. d2::\n\n   a -> b\n   layers: { detail: { c -> d } }\n",
+        encoding="utf-8",
+    )
+    out = tmp_path / "out-xml"
+    # Build doctree via xml builder, then simulate static_expand + confluence conversion.
+    app = Sphinx(
+        srcdir=str(src),
+        confdir=str(src),
+        outdir=str(out),
+        doctreedir=str(tmp_path / "dt"),
+        buildername="xml",
+        warningiserror=False,
+        status=None,
+        warning=None,
+    )
+    app.build()
+    doctree = app.env.get_doctree("index")
+    app.builder.name = "confluence"
+    app.builder.imagedir = "_images"
+    app.config.d2_builder_formats = {"confluence": "png"}
+    for n in list(doctree.findall(static_expand.d2node)):
+        static_expand._expand_node(n, app.builder, doctree)
+    for n in list(doctree.findall(confluence.d2node)):
+        confluence._convert_node(n, app.builder)
+    imgs = list(doctree.findall(docutils_nodes.image))
+    assert len(imgs) == 2
+    assert "-b0.png" in imgs[0]["uri"]
+    assert "-b1.png" in imgs[1]["uri"]
+
+
+@_skip_no_d2
+def test_multiboard_html_target_and_animate_override_interactive(tmp_path):
+    body = (
+        "Title\n=====\n\n"
+        ".. d2::\n"
+        "   :target: layers.one\n\n"
+        "   layers: {\n"
+        "     one: { a -> b }\n"
+        "     two: { c -> d }\n"
+        "   }\n\n"
+        ".. d2::\n"
+        "   :animate_interval: 800\n\n"
+        "   layers: {\n"
+        "     one: { a -> b }\n"
+        "     two: { c -> d }\n"
+        "   }\n"
+    )
+    out = _build(tmp_path, body, "html")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "doxtr-d2-viewer" not in html
+    assert html.count('type="image/svg+xml"') == 2
+
+
+@_skip_no_d2
+def test_multiboard_html_explicit_expand(tmp_path):
+    body = (
+        "Title\n=====\n\n"
+        ".. d2::\n"
+        "   :multiboard: expand\n"
+        "   :caption: Expanded\n\n"
+        "   a -> b\n"
+        "   layers: {\n"
+        "     one: { x -> y }\n"
+        "   }\n"
+    )
+    out = _build(tmp_path, body, "html")
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "doxtr-d2-viewer" not in html
+    assert html.count('type="image/svg+xml"') == 2
+    assert "Overview" in html
+    assert "Layer: one" in html
 
 
 @_skip_no_d2

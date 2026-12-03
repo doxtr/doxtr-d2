@@ -1,16 +1,61 @@
 Multi-board compositions
 =========================
 
-A multi-board d2 diagram (``layers``/``scenarios``/``steps``) must always render
-to a **single file** -- never a directory. In SVG the default policy animates
-the boards; an explicit ``:target:`` selects one board and is honored *before*
-the animate default. In PDF the first board (or a selected ``:target:``) is
-shown.
+A multi-board D2 diagram (``layers`` / ``scenarios`` / ``steps``) renders
+interactively by default in HTML (drill-down layers, scenario tabs, step
+controls) while keeping ``_images/`` free of subdirectories. In static formats
+(PDF, EPUB, Confluence), every board is expanded level-by-level (BFS) after
+the overview so no detail is lost.
 
-Animated SVG (default policy)
------------------------------
+Interactive layers, scenarios, and steps (HTML default)
+-------------------------------------------------------
 
 .. d2::
+   :caption: Interactive architecture drill-down, scenarios, and steps
+
+   doxtr_shop: "doxtr shop" {
+     link: layers.doxtr_shop
+   }
+   login: "login" {
+     link: layers.login
+   }
+   doxtr_shop -> login: authenticates
+
+   layers: {
+     doxtr_shop: {
+       frontend: "shop frontend service"
+       backend: "shop backend service" {
+         link: layers.backend_internals
+       }
+       db: "shop database" { shape: cylinder }
+       frontend -> backend -> db
+       layers: {
+         backend_internals: "backend internals" {
+           api -> queue -> worker
+         }
+       }
+     }
+     login: {
+       keycloak: "keycloak"
+       db: "database" { shape: cylinder }
+       keycloak -> db
+     }
+   }
+   scenarios: {
+     outage: {
+       login.style.stroke: "#C0392B"
+     }
+   }
+   steps: {
+     1: { doxtr_shop -> login: "1. redirect" }
+     2: { login -> doxtr_shop: "2. token" }
+   }
+
+Animated SVG (explicit :animate_interval:)
+------------------------------------------
+
+.. d2::
+   :animate_interval: 1200
 
    layers: {
      boot: {
@@ -21,11 +66,11 @@ Animated SVG (default policy)
      }
    }
 
-Selected board via :target: (honored before animate)
-----------------------------------------------------
+Selected board via :target: (honored before interactive/animate)
+----------------------------------------------------------------
 
-Under the default ``d2_multiboard_svg="animate"`` policy an explicit ``:target:``
-still wins: this renders only the ``run`` board, not an animation.
+An explicit ``:target:`` always renders just the selected board across every
+builder.
 
 .. d2::
    :target: layers.run

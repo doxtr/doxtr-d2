@@ -50,6 +50,12 @@ def _align_choice(argument: str) -> str:
     return directives.choice(argument, ("left", "center", "right"))
 
 
+def _multiboard_choice(argument: str) -> str:
+    return directives.choice(
+        argument, ("interactive", "animate", "root", "expand", "error")
+    )
+
+
 class D2Directive(SphinxDirective):
     """``.. d2::`` -- render a d2 diagram.
 
@@ -86,6 +92,7 @@ class D2Directive(SphinxDirective):
         "format": _format_choice,
         "target": directives.unchanged,
         "animate_interval": directives.positive_int,
+        "multiboard": _multiboard_choice,
     }
 
     def run(self) -> List[docutils_nodes.Node]:
@@ -164,6 +171,7 @@ class D2Directive(SphinxDirective):
             "format",
             "target",
             "animate_interval",
+            "multiboard",
         )
         return {k: self.options[k] for k in keys if k in self.options}
 

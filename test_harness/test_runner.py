@@ -195,6 +195,48 @@ def _check_n7_background(html_dir: Path) -> None:
     )
 
 
+def _check_interactive_multiboard(html_dir: Path) -> None:
+    """Assert interactive viewer markup, static assets, and inline N7 color."""
+    mb_html = html_dir / "_test_cases" / "multiboard.html"
+    if not mb_html.is_file():
+        raise SystemExit("harness failed: _test_cases/multiboard.html missing")
+    text = mb_html.read_text(encoding="utf-8", errors="ignore")
+    for needle in (
+        'data-doxtr-d2-viewer="true"',
+        "doxtr-d2-interactive.js",
+        "doxtr-d2-interactive.css",
+        'data-d2-board="layers/doxtr_shop/index"',
+        'data-board-id="layers/doxtr_shop/backend_internals"',
+        'data-board-id="scenarios/outage"',
+        'data-board-id="steps/1"',
+    ):
+        if needle not in text:
+            raise SystemExit(
+                "harness failed: missing %r in multiboard.html" % (needle,)
+            )
+    for asset in ("doxtr-d2-interactive.js", "doxtr-d2-interactive.css"):
+        if not (html_dir / "_static" / asset).is_file():
+            raise SystemExit("harness failed: missing _static/%s" % asset)
+    print("  Interactive multi-board HTML + assets OK")
+
+
+def _check_pdf_expanded_boards(pdf: Path) -> None:
+    """Verify expanded level-by-level board captions appear in built document PDF."""
+    if pdf.name.startswith("d2-") or not shutil.which("pdftotext"):
+        return
+    proc = subprocess.run(
+        ["pdftotext", str(pdf), "-"], capture_output=True, text=True, check=False
+    )
+    txt = " ".join((proc.stdout or "").split())
+    for marker in ("Layer: doxtr shop", "Layer: login", "backend internals", "Scenario: outage"):
+        if marker not in txt:
+            raise SystemExit(
+                "harness failed: expanded board caption %r missing from %s"
+                % (marker, pdf.name)
+            )
+    print("  PDF level-by-level expanded boards OK: %s" % pdf.name)
+
+
 def main() -> int:
     if BUILD.exists():
         shutil.rmtree(BUILD)
@@ -208,6 +250,7 @@ def main() -> int:
         raise SystemExit("harness failed: index.html missing/empty")
     _assert_single_files(html_out / "_images")
     _check_n7_background(html_out)
+    _check_interactive_multiboard(html_out)
     print("  HTML OK: %s" % index)
 
     if not shutil.which("lualatex"):
@@ -237,6 +280,7 @@ def main() -> int:
             pages = _pdf_pages(pdf)
             if pages < 1:
                 raise SystemExit("harness failed: %s has 0 pages" % pdf)
+            _check_pdf_expanded_boards(pdf)
             print("  %s PDF OK: %s (%d pages)" % (label, pdf.name, pages))
 
     print("HARNESS OK")

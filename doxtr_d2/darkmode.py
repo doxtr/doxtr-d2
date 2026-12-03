@@ -245,13 +245,35 @@ def render_theme_overrides_block(overrides: Dict[str, str]) -> str:
 
     The returned string is prepended to the original d2 script.
     """
-    lines = ["vars: {", "  d2-config: {", "    theme-overrides: {"]
-    for slot, color in overrides.items():
-        lines.append('      %s: "%s"' % (slot, color))
-    lines.append("    }")
-    lines.append("  }")
-    lines.append("}")
-    return "\n".join(lines) + "\n"
+    return render_d2_config_block(theme_overrides=overrides)
+
+
+def render_d2_config_block(
+    *,
+    theme_id: Optional[int] = None,
+    dark_theme_id: Optional[int] = None,
+    theme_overrides: Optional[Dict[str, str]] = None,
+    dark_theme_overrides: Optional[Dict[str, str]] = None,
+) -> str:
+    """Serialize ``vars.d2-config`` header supporting light and dark overrides."""
+    inner: list[str] = []
+    if theme_id is not None:
+        inner.append("    theme-id: %d" % int(theme_id))
+    if dark_theme_id is not None:
+        inner.append("    dark-theme-id: %d" % int(dark_theme_id))
+    if theme_overrides:
+        inner.append("    theme-overrides: {")
+        for slot, color in theme_overrides.items():
+            inner.append('      %s: "%s"' % (slot, color))
+        inner.append("    }")
+    if dark_theme_overrides:
+        inner.append("    dark-theme-overrides: {")
+        for slot, color in dark_theme_overrides.items():
+            inner.append('      %s: "%s"' % (slot, color))
+        inner.append("    }")
+    if not inner:
+        return ""
+    return "\n".join(["vars: {", "  d2-config: {", *inner, "  }", "}"]) + "\n"
 
 
 # --------------------------------------------------------------------------- #
@@ -494,3 +516,54 @@ def build_injection(
 
     prefix = render_theme_overrides_block(overrides) if overrides else ""
     return prefix, base_theme
+
+
+def build_interactive_html_injection(
+    builder: Any,
+    config: Any,
+    node_options: Dict[str, Any],
+    *,
+    dark_source_swapped: bool = False,
+) -> Tuple[str, int]:
+    """Build a dual light+dark ``vars.d2-config`` header for inline HTML SVG.
+
+    When forced dark mode (e.g. ``d2_dark_html=True``) is active, delegates to
+    :func:`build_injection`. Otherwise embeds both the light theme (with light
+    page-background ``N7`` if adapted) and ``dark-theme-id`` +
+    ``dark-theme-overrides`` (derived from ``doxtr-theme-core`` if installed) so
+    switching light/dark mode in the browser updates the active diagram board in
+    place without resetting drill-down state.
+    """
+    if dark_injection_active(builder, config):
+        return build_injection(
+            builder,
+            config,
+            node_options,
+            dark_source_swapped=dark_source_swapped,
+        )
+
+    light_theme = resolve_base_theme(node_options, config, dark=False)
+    dark_theme = resolve_base_theme(node_options, config, dark=True)
+
+    light_overrides: Dict[str, str] = {}
+    if getattr(config, "d2_match_page_background", True):
+        page = _resolved_page_color(config)
+        if page:
+            light_overrides["N7"] = page
+
+    dark_overrides: Dict[str, str] = {}
+    if getattr(config, "d2_use_theme_core_palette", True):
+        ctx = resolve_theme_dark_context(config)
+        if ctx and ctx.get("active") and ctx.get("palette"):
+            dark_overrides = build_theme_overrides(ctx)
+    user_dark = getattr(config, "d2_dark_theme_overrides", {}) or {}
+    if user_dark:
+        dark_overrides = _deep_merge(dark_overrides, dict(user_dark))
+
+    prefix = render_d2_config_block(
+        theme_id=light_theme,
+        dark_theme_id=dark_theme,
+        theme_overrides=light_overrides or None,
+        dark_theme_overrides=dark_overrides or None,
+    )
+    return prefix, light_theme

@@ -18,7 +18,7 @@ from typing import Any, Dict, Optional, Tuple
 from docutils import nodes as docutils_nodes
 from sphinx.util import logging as sphinx_logging
 
-from . import darkmode, formats, links, render
+from . import boards, darkmode, formats, interactive, links, render
 from .errors import D2Error
 
 logger = sphinx_logging.getLogger(__name__)
@@ -69,7 +69,68 @@ def _merge_options(node: d2node, config: Any) -> Dict[str, Any]:
     }
     if opts.get("target") is not None:
         merged["target"] = opts["target"]
+    if opts.get("multiboard") is not None:
+        merged["multiboard"] = opts["multiboard"]
     return merged
+
+
+def _resolve_builder_format(builder: Any, node: d2node) -> str:
+    """Resolve and normalize the target format for *builder*."""
+    bname = str(getattr(builder, "name", "") or "").lower()
+    fmt = formats.resolve_format(builder.name, node.get("options", {}), builder.config)
+    if bname == "latex":
+        if fmt not in ("pdf", "png"):
+            return "pdf"
+        return fmt
+    if bname in ("confluence", "singleconfluence"):
+        if fmt not in ("png", "svg"):
+            return "png"
+        return fmt
+    if bname == "texinfo":
+        return "png"
+    if fmt not in formats.HTML_FORMATS:
+        fmt = getattr(builder.config, "d2_default_format", "svg")
+        if fmt not in formats.HTML_FORMATS:
+            fmt = "svg"
+    return fmt
+
+
+def _multiboard_cache_dir(builder: Any) -> str:
+    """Return a cache directory outside ``_images/`` for multi-board trees."""
+    doctreedir = getattr(builder, "doctreedir", None)
+    if doctreedir:
+        return os.path.join(str(doctreedir), "d2-multiboard-cache")
+    return os.path.join(str(builder.outdir), ".d2-multiboard-cache")
+
+
+def _should_emit_epub_dark_variants(node: d2node, builder: Any) -> bool:
+    """True when an EPUB ``auto`` build needs paired native ``-dark`` assets."""
+    is_epub = str(getattr(builder, "name", "") or "").lower().startswith("epub")
+    if not is_epub:
+        return False
+    config = builder.config
+    has_epub_core = hasattr(config, "doxtr_epub_dark_images")
+    raw_scheme = str(getattr(config, "doxtr_color_scheme", "auto") or "auto").strip().lower()
+    is_dark_build = (
+        darkmode.dark_injection_active(builder, config)
+        or raw_scheme == "dark"
+        or bool(getattr(config, "doxtr_dark_mode", False))
+    )
+    options = node.get("options", {}) or {}
+    css_class = options.get("class") or []
+    if isinstance(css_class, str):
+        css_class = [css_class]
+    opt_out = bool(
+        set(css_class)
+        & {"no-auto-image-adapt", "only-light", "only-dark", "doxtr-img-light", "doxtr-img-dark"}
+    )
+    return bool(
+        has_epub_core
+        and getattr(config, "doxtr_epub_dark_images", True)
+        and raw_scheme == "auto"
+        and not is_dark_build
+        and not opt_out
+    )
 
 
 def _build_final_script(
@@ -121,7 +182,7 @@ def _build_final_script(
 
     # 3. Multi-board single-file adaptation (§6 step 7).
     resolved, mb_warning = formats.resolve_multiboard(
-        script, fmt, resolved, config
+        script, fmt, resolved, config, builder_name=getattr(builder, "name", None)
     )
     if mb_warning:
         logger.warning(
@@ -226,19 +287,148 @@ def _image_uri(builder: Any, out_name: str) -> str:
 # --------------------------------------------------------------------------- #
 
 
-def html_visit_d2node(self, node: d2node) -> None:
-    """Render to svg/png and emit an ``<object>`` (html svg) or ``<img>`` (epub/raster)."""
+def _emit_interactive_html(self, node: d2node) -> bool:
+    """Render and emit an inline interactive multi-board viewer if applicable.
+
+    Returns ``True`` if handled as an interactive multi-board viewer, ``False``
+    to fall back to normal single-image rendering.
+    """
     builder = self.builder
-    fmt = formats.resolve_format(builder.name, node.get("options", {}), builder.config)
+    config = builder.config
+    raw_script = _read_script(node)
+    merged_opts = _merge_options(node, config)
+    mode = formats.resolve_multiboard_mode(
+        raw_script, "svg", merged_opts, config, builder_name=builder.name
+    )
+    if mode != "interactive":
+        return False
 
-    # HTML-family can only embed svg/png; fall back if a non-embeddable format
-    # was resolved (belt-and-suspenders; directive already validates :format:).
-    if fmt not in formats.HTML_FORMATS:
-        fmt = builder.config.d2_default_format
-        if fmt not in formats.HTML_FORMATS:
-            fmt = "svg"
+    location = (node.get("docname"), node.get("lineno"))
+    directive_format = (node.get("options", {}) or {}).get("format")
+    if directive_format and not node.get("_d2_format_validated"):
+        fmt_error = formats.validate_directive_format(directive_format, builder.name)
+        if fmt_error:
+            if getattr(config, "d2_strict", False):
+                raise D2Error(fmt_error)
+            logger.warning("%s; falling back to 'svg'", fmt_error, location=location)
 
-    out_name = _render_to_image(node, builder, fmt)
+    rewritten, warnings = links.rewrite_links(
+        raw_script,
+        docname=node.get("docname"),
+        builder=builder,
+        config=config,
+    )
+    for warning in warnings:
+        logger.warning(warning, location=location)
+
+    node_options = dict(node.get("options", {}) or {})
+    dark_swapped = bool(getattr(builder.env, "_doxtr_dark_source_swapped", False))
+    prefix, base_theme = darkmode.build_interactive_html_injection(
+        builder,
+        config,
+        node_options,
+        dark_source_swapped=dark_swapped,
+    )
+    final_script = (prefix + rewritten) if prefix else rewritten
+
+    resolved = _merge_options(node, config)
+    resolved["theme"] = base_theme
+    resolved.pop("target", None)
+    resolved.pop("animate_interval", None)
+
+    layout_error = formats.validate_layout(resolved.get("layout"), config)
+    if layout_error:
+        if getattr(config, "d2_strict", False):
+            raise D2Error(layout_error)
+        logger.warning(
+            "%s; falling back to the default layout", layout_error, location=location
+        )
+        resolved.pop("layout", None)
+
+    cwd = (
+        os.path.dirname(node["d2_file"])
+        if node.get("source") == "file"
+        else builder.srcdir
+    )
+    cache_dir = _multiboard_cache_dir(builder)
+    try:
+        cache_key, rendered_files = render.render_multiboard_backend(
+            final_script.encode("utf-8"),
+            "svg",
+            resolved,
+            cache_dir,
+            binary=getattr(config, "d2_binary", "d2"),
+            fonts=getattr(config, "d2_fonts", {}) or {},
+            timeout=getattr(config, "d2_timeout", 120),
+            cwd=cwd,
+        )
+    except D2Error as exc:
+        if getattr(config, "d2_strict", False):
+            raise
+        logger.warning("d2 render failed: %s", exc, location=location)
+        raise docutils_nodes.SkipNode
+
+    tree = boards.parse_board_tree(raw_script, cwd=cwd)
+    ordered_boards, board_files, initial_id = boards.reconcile_rendered_dir(
+        tree, rendered_files, "svg"
+    )
+    if len(ordered_boards) <= 1:
+        # Single-board after all (e.g. heuristic matched inside a string).
+        return False
+
+    rel_to_board_id = {b.rel_path: b.board_id for b in ordered_boards}
+    board_labels = {b.board_id: b.label for b in ordered_boards}
+    redirect_blank = getattr(config, "d2_redirect_links_to_blank_page", True)
+
+    board_svgs: Dict[str, str] = {}
+    for board in ordered_boards:
+        with open(board_files[board.board_id], "r", encoding="utf-8") as fh:
+            svg_txt = fh.read()
+        svg_txt = interactive.adapt_svg_dark_media(svg_txt)
+        svg_txt = interactive.rewrite_board_svg_links(
+            svg_txt,
+            board.rel_path,
+            rel_to_board_id,
+            board_labels,
+            redirect_external_blank=redirect_blank,
+        )
+        board_svgs[board.board_id] = svg_txt
+
+    seq = getattr(builder, "_d2_interactive_seq", 0) + 1
+    builder._d2_interactive_seq = seq
+    viewer_id = "%s-%d" % (cache_key[:10], seq)
+
+    css_class = node_options.get("class") or []
+    if isinstance(css_class, str):
+        css_class = [css_class]
+
+    widget_html = interactive.render_interactive_html(
+        viewer_id,
+        ordered_boards,
+        board_svgs,
+        initial_id,
+        root=tree,
+        alt=node_options.get("alt", ""),
+        width=node_options.get("width"),
+        css_class=css_class,
+        align=node_options.get("align"),
+    )
+    self.body.append(widget_html)
+    raise docutils_nodes.SkipNode
+
+
+def html_visit_d2node(self, node: d2node) -> None:
+    """Render to svg/png and emit an interactive viewer, ``<object>``, or ``<img>``."""
+    builder = self.builder
+    fmt = _resolve_builder_format(builder, node)
+    pre_rendered = node.get("pre_rendered_file")
+    is_epub = str(getattr(builder, "name", "") or "").lower().startswith("epub")
+
+    if not pre_rendered and not is_epub and fmt == "svg":
+        if _emit_interactive_html(self, node):
+            return
+
+    out_name = pre_rendered or _render_to_image(node, builder, fmt)
     if out_name is None:
         raise docutils_nodes.SkipNode
 
@@ -254,7 +444,6 @@ def html_visit_d2node(self, node: d2node) -> None:
     if align:
         self.body.append('<div class="align-%s">' % align)
 
-    is_epub = str(getattr(builder, "name", "") or "").lower().startswith("epub")
     if is_epub or fmt != "svg":
         # Apple Books and other EPUB3 readers handle <img> far more reliably than
         # <object type="image/svg+xml">, including dark-mode CSS/class switching.
@@ -272,48 +461,29 @@ def html_visit_d2node(self, node: d2node) -> None:
     if align:
         self.body.append("</div>")
 
-    if is_epub:
-        config = builder.config
-        has_epub_core = hasattr(config, "doxtr_epub_dark_images")
-        raw_scheme = str(getattr(config, "doxtr_color_scheme", "auto") or "auto").strip().lower()
-        is_dark_build = (
-            darkmode.dark_injection_active(builder, config)
-            or raw_scheme == "dark"
-            or bool(getattr(config, "doxtr_dark_mode", False))
-        )
-        opt_out = bool(
-            set(css_class)
-            & {"no-auto-image-adapt", "only-light", "only-dark", "doxtr-img-light", "doxtr-img-dark"}
-        )
-        if (
-            has_epub_core
-            and bool(getattr(config, "doxtr_epub_dark_images", True))
-            and raw_scheme == "auto"
-            and not is_dark_build
-            and not opt_out
-        ):
-            stem, ext = os.path.splitext(out_name)
-            dark_sibling_name = f"{stem}-dark{ext}"
-            image_dir = os.path.join(builder.outdir, builder.imagedir)
-            dark_sibling_path = os.path.join(image_dir, dark_sibling_name)
-            built_dark = getattr(builder, "_doxtr_d2_dark_siblings", None)
-            if not isinstance(built_dark, set):
-                built_dark = set()
-                builder._doxtr_d2_dark_siblings = built_dark
-            if dark_sibling_name not in built_dark:
-                dark_rendered_name = _render_to_image(node, builder, fmt, force_dark=True)
-                if dark_rendered_name and dark_rendered_name != dark_sibling_name:
-                    src_p = os.path.join(image_dir, dark_rendered_name)
-                    if os.path.isfile(src_p):
-                        os.replace(src_p, dark_sibling_path)
-                built_dark.add(dark_sibling_name)
-            env = getattr(builder, "env", None)
-            if env is not None and os.path.isfile(dark_sibling_path):
-                native_set = getattr(env, "_doxtr_epub_native_dark_siblings", None)
-                if not isinstance(native_set, set):
-                    native_set = set(native_set or ())
-                native_set.add(dark_sibling_name)
-                env._doxtr_epub_native_dark_siblings = native_set
+    if is_epub and not node.get("pre_rendered_dark_file") and _should_emit_epub_dark_variants(node, builder):
+        stem, ext = os.path.splitext(out_name)
+        dark_sibling_name = f"{stem}-dark{ext}"
+        image_dir = os.path.join(builder.outdir, builder.imagedir)
+        dark_sibling_path = os.path.join(image_dir, dark_sibling_name)
+        built_dark = getattr(builder, "_doxtr_d2_dark_siblings", None)
+        if not isinstance(built_dark, set):
+            built_dark = set()
+            builder._doxtr_d2_dark_siblings = built_dark
+        if dark_sibling_name not in built_dark:
+            dark_rendered_name = _render_to_image(node, builder, fmt, force_dark=True)
+            if dark_rendered_name and dark_rendered_name != dark_sibling_name:
+                src_p = os.path.join(image_dir, dark_rendered_name)
+                if os.path.isfile(src_p):
+                    os.replace(src_p, dark_sibling_path)
+            built_dark.add(dark_sibling_name)
+        env = getattr(builder, "env", None)
+        if env is not None and os.path.isfile(dark_sibling_path):
+            native_set = getattr(env, "_doxtr_epub_native_dark_siblings", None)
+            if not isinstance(native_set, set):
+                native_set = set(native_set or ())
+            native_set.add(dark_sibling_name)
+            env._doxtr_epub_native_dark_siblings = native_set
 
     raise docutils_nodes.SkipNode
 
@@ -347,25 +517,30 @@ def latex_visit_d2node(self, node: d2node) -> None:
     builder = self.builder
     # LaTeX always resolves to a page-embeddable vector; force pdf unless a
     # per-directive/format override picked something else valid.
-    fmt = formats.resolve_format(builder.name, node.get("options", {}), builder.config)
-    if fmt not in ("pdf", "png"):
-        fmt = "pdf"
-
-    out_name = _render_to_image(node, builder, fmt)
+    fmt = _resolve_builder_format(builder, node)
+    pre_rendered = node.get("pre_rendered_file")
+    out_name = pre_rendered or _render_to_image(node, builder, fmt)
     if out_name is None:
         raise docutils_nodes.SkipNode
 
     options = node.get("options", {})
     width = _latex_width(options.get("width"), builder.config)
     align = options.get("align")
+    pdf_page = node.get("pdf_page")
 
     # Image path relative to the LaTeX output dir's image dir.
     rel = os.path.join(builder.imagedir, out_name).replace(os.sep, "/")
 
-    include = (
-        r"\sphinxincludegraphics[width=%s,height=0.9\textheight,keepaspectratio]{%s}"
-        % (width, rel)
-    )
+    if pdf_page is not None and fmt == "pdf":
+        include = (
+            r"\sphinxincludegraphics[page=%d,width=%s,height=0.85\textheight,keepaspectratio]{%s}"
+            % (int(pdf_page), width, rel)
+        )
+    else:
+        include = (
+            r"\sphinxincludegraphics[width=%s,height=0.9\textheight,keepaspectratio]{%s}"
+            % (width, rel)
+        )
 
     if align == "center":
         self.body.append("\n\\begin{center}\n%s\n\\end{center}\n" % include)
@@ -386,7 +561,25 @@ def latex_visit_d2node(self, node: d2node) -> None:
 
 def _placeholder(self, node: d2node) -> None:
     alt = node.get("options", {}).get("alt", "")
-    self.add_text("[d2 diagram: %s]" % (alt or "diagram"))
+    options = node.get("options", {}) or {}
+    target = options.get("target")
+    try:
+        raw_script = _read_script(node)
+    except OSError:
+        raw_script = ""
+    if formats.is_multiboard(raw_script) and target in (None, "", "*"):
+        cwd = (
+            os.path.dirname(node["d2_file"])
+            if node.get("source") == "file" and node.get("d2_file")
+            else getattr(getattr(self, "builder", None), "srcdir", None)
+        )
+        tree = boards.parse_board_tree(raw_script, cwd=cwd)
+        ordered = boards.bfs_boards(tree, include_root=True)
+        bmap = boards.build_board_map(ordered)
+        titles = ", ".join(b.breadcrumb_title(bmap) for b in ordered)
+        self.add_text("[d2 diagram: %s (boards: %s)]" % (alt or "diagram", titles))
+    else:
+        self.add_text("[d2 diagram: %s]" % (alt or "diagram"))
     raise docutils_nodes.SkipNode
 
 
@@ -405,8 +598,9 @@ def texinfo_visit_d2node(self, node: d2node) -> None:
     # Info cannot embed vectors; render a raster. Best-effort (mp marks this
     # path untested) -- fall back to a placeholder on failure.
     builder = self.builder
+    pre_rendered = node.get("pre_rendered_file")
     try:
-        out_name = _render_to_image(node, builder, "png")
+        out_name = pre_rendered or _render_to_image(node, builder, "png")
     except D2Error:
         out_name = None
     if out_name is None:

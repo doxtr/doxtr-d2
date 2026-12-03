@@ -18,12 +18,12 @@ Module layout (each is independently replaceable by a child theme):
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, Dict
 
 from sphinx.util import logging as sphinx_logging
 
-from . import darkmode
-from . import confluence
+from . import confluence, darkmode, static_expand
 from .directive import D2Directive
 from .errors import D2Error
 from .formats import DEFAULT_BUILDER_FORMATS
@@ -36,7 +36,7 @@ from .nodes import (
     texinfo_visit_d2node,
 )
 
-__version__ = "0.4.1"
+__version__ = "0.5.0"
 
 __all__ = ["setup", "__version__", "D2Error", "d2node", "D2Directive"]
 
@@ -66,7 +66,8 @@ def _register_config_values(app: Any) -> None:
     add("d2_animate_interval", 0, "env", [int])
     add("d2_timeout", 120, "env", [int])
     add("d2_fonts", {}, "env", [dict])
-    add("d2_multiboard_svg", "animate", "env", [str])
+    add("d2_multiboard_svg", "interactive", "env", [str])
+    add("d2_multiboard_static", "expand", "env", [str])
 
     # Format control.
     add("d2_builder_formats", {}, "env", [dict])
@@ -84,6 +85,22 @@ def _register_config_values(app: Any) -> None:
     add("d2_strict", False, "env", [bool])
 
 
+def _register_static_assets(app: Any) -> None:
+    """Register interactive viewer CSS/JS assets for HTML-family builders only."""
+    builder = getattr(app, "builder", None)
+    bname = str(getattr(builder, "name", "") or "").lower()
+    if bname not in ("html", "dirhtml", "singlehtml", "readthedocs"):
+        return
+
+    static_dir = str((Path(__file__).resolve().parent / "static"))
+    if hasattr(app.config, "html_static_path"):
+        if static_dir not in app.config.html_static_path:
+            app.config.html_static_path.append(static_dir)
+
+    app.add_css_file("doxtr-d2-interactive.css")
+    app.add_js_file("doxtr-d2-interactive.js")
+
+
 def setup(app: Any) -> Dict[str, Any]:
     """Sphinx extension entry point."""
     app.add_directive("d2", D2Directive)
@@ -97,6 +114,11 @@ def setup(app: Any) -> Dict[str, Any]:
     )
 
     _register_config_values(app)
+    app.connect("builder-inited", _register_static_assets)
+
+    # Multi-board level-by-level expansion for static builders (LaTeX/PDF, EPUB,
+    # Confluence, Texinfo, PNG-HTML) -- runs before Confluence asset transform.
+    static_expand.register(app)
 
     # Confluence builder support. The confluence builder has no d2node visitor
     # and uploads images as attachments discovered by a pre-translation doctree

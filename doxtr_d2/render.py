@@ -30,7 +30,8 @@ import os
 import shutil
 import subprocess
 import tempfile
-from typing import Any, Callable, Dict, List, Mapping, Optional
+import posixpath
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from .errors import D2Error
 
@@ -102,6 +103,9 @@ def build_argv(
     fonts: Optional[Mapping[str, str]] = None,
     timeout: int = 120,
     fmt: Optional[str] = None,
+    *,
+    no_xml_tag: bool = False,
+    salt: Optional[str] = None,
 ) -> List[str]:
     """Build the d2 argv (list form; ``shell=False``).
 
@@ -156,6 +160,13 @@ def build_argv(
     target = resolved_options.get("target")
     if target is not None:
         argv.append("--target=%s" % target)
+
+    if no_xml_tag or resolved_options.get("no_xml_tag"):
+        argv.append("--no-xml-tag")
+
+    eff_salt = salt if salt is not None else resolved_options.get("salt")
+    if eff_salt:
+        argv.append("--salt=%s" % eff_salt)
 
     for key, flag in (
         ("regular", "--font-regular"),
@@ -239,36 +250,14 @@ def render_d2(
         fmt=fmt,
     )
 
-    try:
-        result = subprocess.run(
-            argv,
-            input=stdin_bytes,
-            cwd=cwd,
-            shell=False,
-            capture_output=True,
-            timeout=timeout + _SUBPROCESS_TIMEOUT_MARGIN,
-            check=False,
-        )
-    except FileNotFoundError as exc:
-        _cleanup(tmp_path)
-        raise D2Error(
-            "d2 binary %r not found (set the d2_binary config value)" % (binary,)
-        ) from exc
-    except subprocess.TimeoutExpired as exc:
-        _cleanup(tmp_path)
-        raise D2Error("d2 timed out after %ss" % (timeout,)) from exc
-    except OSError as exc:
-        _cleanup(tmp_path)
-        raise D2Error("failed to invoke d2: %s" % (exc,)) from exc
-
-    if result.returncode != 0:
-        stderr = (result.stderr or b"")
-        if isinstance(stderr, bytes):
-            stderr = stderr.decode("utf-8", "replace")
-        _cleanup(tmp_path)
-        raise D2Error(
-            "d2 exited with status %d:\n%s" % (result.returncode, stderr.strip())
-        )
+    _invoke_d2(
+        argv,
+        stdin_bytes,
+        binary=binary,
+        cwd=cwd,
+        timeout=timeout,
+        cleanup_path=tmp_path,
+    )
 
     # d2 may create a directory for multi-board SVG; that means the caller failed
     # to pick a single-file representation. Treat it as an error (plan §6.7).
@@ -302,6 +291,154 @@ def render_d2(
     return out_name
 
 
+def _collect_dir_files(root_dir: str, fmt: Optional[str] = None) -> Dict[str, str]:
+    """Return ``{rel_posix_path: abs_path}`` for rendered board files inside *root_dir*.
+
+    When *fmt* is supplied (e.g. ``"svg"`` or ``"png"``), ignore internal d2
+    metadata files such as ``.d2-board-output-manifest-v1.json`` and any other
+    files that do not match the requested format extension.
+    """
+    clean_ext = fmt.lstrip(".").lower() if fmt else ""
+    suffix = (".%s" % clean_ext) if clean_ext else ""
+    collected: Dict[str, str] = {}
+    for walk_root, _, files in os.walk(root_dir):
+        for fn in sorted(files):
+            if fn.startswith("."):
+                continue
+            if suffix and not fn.lower().endswith(suffix):
+                continue
+            abs_p = os.path.join(walk_root, fn)
+            rel = os.path.relpath(abs_p, root_dir).replace(os.sep, "/")
+            collected[posixpath.normpath(rel)] = abs_p
+    return collected
+
+
+def _invoke_d2(
+    argv: List[str],
+    stdin_bytes: bytes,
+    *,
+    binary: str,
+    cwd: Optional[str],
+    timeout: int,
+    cleanup_path: str,
+) -> None:
+    """Run ``d2`` subprocess and raise :class:`D2Error` on error/timeout."""
+    try:
+        result = subprocess.run(
+            argv,
+            input=stdin_bytes,
+            cwd=cwd,
+            shell=False,
+            capture_output=True,
+            timeout=timeout + _SUBPROCESS_TIMEOUT_MARGIN,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        _cleanup(cleanup_path)
+        raise D2Error(
+            "d2 binary %r not found (set the d2_binary config value)" % (binary,)
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        _cleanup(cleanup_path)
+        raise D2Error("d2 timed out after %ss" % (timeout,)) from exc
+    except OSError as exc:
+        _cleanup(cleanup_path)
+        raise D2Error("failed to invoke d2: %s" % (exc,)) from exc
+
+    if result.returncode != 0:
+        stderr = result.stderr or b""
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", "replace")
+        _cleanup(cleanup_path)
+        raise D2Error(
+            "d2 exited with status %d:\n%s" % (result.returncode, stderr.strip())
+        )
+
+
+def render_d2_multiboard(
+    stdin_bytes: bytes,
+    fmt: str,
+    resolved_options: Mapping[str, Any],
+    cache_dir: str,
+    *,
+    binary: str = "d2",
+    fonts: Optional[Mapping[str, str]] = None,
+    timeout: int = 120,
+    cwd: Optional[str] = None,
+) -> Tuple[str, Dict[str, str]]:
+    """Render a multi-board D2 script into a cached directory of per-board files.
+
+    Stores output under ``<cache_dir>/d2-<hash>/`` (never inside the builder's
+    ``_images/`` folder) and returns ``(cache_key, {rel_posix_path: abs_path})``.
+    Handles both directory output (the normal multi-board D2 behavior) and
+    single-file output (e.g. if a heuristic match turned out to be single-board).
+    """
+    os.makedirs(cache_dir, exist_ok=True)
+
+    d2_version = get_d2_version(binary)
+    opts = dict(resolved_options)
+    # Multi-board directory rendering must NOT force --animate-interval or --target.
+    opts.pop("animate_interval", None)
+    opts.pop("target", None)
+
+    cache_key = compute_cache_key(stdin_bytes, opts, "mb-%s" % fmt, d2_version)
+    final_dir = os.path.join(cache_dir, "d2-%s" % cache_key)
+    if os.path.isdir(final_dir):
+        existing = _collect_dir_files(final_dir, fmt=fmt)
+        if existing:
+            return cache_key, existing
+
+    tmp_work = tempfile.mkdtemp(prefix="d2-mb-tmp-", dir=cache_dir)
+    out_target = os.path.join(tmp_work, "out.%s" % fmt)
+    expected_dir = os.path.join(tmp_work, "out")
+    staged_dir = os.path.join(tmp_work, "staged")
+
+    argv = build_argv(
+        binary,
+        output_path=out_target,
+        resolved_options=opts,
+        fonts=fonts,
+        timeout=timeout,
+        fmt=fmt,
+        no_xml_tag=(fmt == "svg"),
+        salt=("d2%s" % cache_key[:12]) if fmt == "svg" else None,
+    )
+    _invoke_d2(
+        argv,
+        stdin_bytes,
+        binary=binary,
+        cwd=cwd,
+        timeout=timeout,
+        cleanup_path=tmp_work,
+    )
+
+    if os.path.isdir(expected_dir):
+        shutil.move(expected_dir, staged_dir)
+    elif os.path.isfile(out_target) and os.path.getsize(out_target) > 0:
+        os.makedirs(staged_dir, exist_ok=True)
+        shutil.move(out_target, os.path.join(staged_dir, "index.%s" % fmt))
+    else:
+        _cleanup(tmp_work)
+        raise D2Error("d2 produced no multi-board output for format %r" % (fmt,))
+
+    collected = _collect_dir_files(staged_dir, fmt=fmt)
+    if not collected:
+        _cleanup(tmp_work)
+        raise D2Error("d2 produced an empty multi-board output for format %r" % (fmt,))
+
+    try:
+        os.replace(staged_dir, final_dir)
+    except OSError:
+        # Parallel worker may already have populated final_dir.
+        if not os.path.isdir(final_dir):
+            _cleanup(tmp_work)
+            raise
+    finally:
+        _cleanup(tmp_work)
+
+    return cache_key, _collect_dir_files(final_dir, fmt=fmt)
+
+
 # --------------------------------------------------------------------------- #
 # Renderer replacement seam
 # --------------------------------------------------------------------------- #
@@ -320,6 +457,9 @@ def render_d2(
 # (return the output filename relative to *image_dir*; raise
 # :class:`~doxtr_d2.errors.D2Error` on failure) so the visitors are unchanged.
 render_backend: Callable[..., str] = render_d2
+render_multiboard_backend: Callable[..., Tuple[str, Dict[str, str]]] = (
+    render_d2_multiboard
+)
 
 
 def _cleanup(path: str) -> None:

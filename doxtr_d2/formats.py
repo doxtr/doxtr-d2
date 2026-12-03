@@ -147,21 +147,70 @@ def validate_layout(layout: Optional[str], config: Any) -> Optional[str]:
 
 
 # Detect a multi-board d2 script: ``layers:`` / ``scenarios:`` / ``steps:`` at
-# the start of a line (top-level keyword). This drives the single-file
-# representation choice for SVG/PDF (plan §6 step 7).
+# the start of a line (top-level keyword). This drives the multi-board policy
+# selection (interactive HTML viewer, static level-by-level expansion, animate).
 _MULTIBOARD_RE = re.compile(r"(?m)^\s*(layers|scenarios|steps)\s*:")
+
+# Builders that run our interactive JS/CSS drill-down viewer for SVG diagrams.
+INTERACTIVE_SVG_BUILDERS = frozenset(
+    {"html", "dirhtml", "singlehtml", "readthedocs"}
+)
+
+KNOWN_MULTIBOARD_SVG_POLICIES = frozenset(
+    {"interactive", "animate", "root", "expand", "error"}
+)
 
 
 def is_multiboard(script: str) -> bool:
     """Heuristically detect a multi-board d2 script.
 
     d2 compositions use ``layers``/``scenarios``/``steps`` keys to declare
-    boards. A single-board diagram never uses them at top level. The detection
-    is used only to *choose a single-file representation*; the filesystem result
-    of the render is the source of truth (a d2-created directory is treated as a
-    failure to adapt -- plan §6 step 7).
+    boards. A single-board diagram never uses them at top level.
     """
     return bool(_MULTIBOARD_RE.search(script or ""))
+
+
+def resolve_multiboard_mode(
+    script: str,
+    fmt: str,
+    resolved_options: Mapping[str, Any],
+    config: Any,
+    builder_name: Optional[str] = None,
+) -> str:
+    """Return the effective multi-board handling mode.
+
+    Returns one of ``"single"``, ``"interactive"``, ``"expand"``, ``"animate"``,
+    ``"root"``, or ``"error"``.
+    """
+    if not is_multiboard(script):
+        return "single"
+
+    target = resolved_options.get("target")
+    if target not in (None, "", "*"):
+        return "single"
+
+    animate = int(resolved_options.get("animate_interval") or 0)
+    explicit_mb = resolved_options.get("multiboard")
+    bname = str(builder_name or "").strip().lower()
+
+    if fmt == "gif":
+        return "animate"
+
+    if fmt == "svg" and (not bname or bname in INTERACTIVE_SVG_BUILDERS):
+        if animate > 0:
+            return "animate"
+        policy = explicit_mb or getattr(config, "d2_multiboard_svg", None) or "interactive"
+        if policy in KNOWN_MULTIBOARD_SVG_POLICIES:
+            return policy
+        return "interactive"
+
+    # Static / non-interactive formats (LaTeX PDF, EPUB, Confluence, PNG, etc.).
+    if explicit_mb in ("expand", "root"):
+        return explicit_mb
+    if explicit_mb == "error" and fmt == "svg":
+        return "error"
+    static_policy = getattr(config, "d2_multiboard_static", None) or "expand"
+    return "root" if static_policy == "root" else "expand"
 
 
 def resolve_multiboard(
@@ -169,76 +218,63 @@ def resolve_multiboard(
     fmt: str,
     resolved_options: Dict[str, Any],
     config: Any,
+    builder_name: Optional[str] = None,
 ) -> Tuple[Dict[str, Any], Optional[str]]:
-    """Adapt *resolved_options* so a multi-board render yields a single file.
+    """Adapt *resolved_options* for multi-board rendering.
 
     Returns ``(options, warning)``. *options* is a shallow copy with
     ``target``/``animate_interval`` set as needed; *warning* is a human-readable
     string to log (or ``None``).
-
-    Policy (plan §6 step 7 / §10):
-
-    - **Non-multi-board:** returned unchanged.
-    - **SVG:** a multi-board SVG written to ``foo.svg`` becomes a *directory*, so
-      pick a single-file form first. Precedence: an explicit
-      ``animate_interval > 0`` -> animated SVG; else an explicit ``:target:`` ->
-      that board (honored *before* the policy default, plan §6 step 7); else per
-      ``d2_multiboard_svg``: ``'animate'`` -> animated SVG, ``'root'`` renders the
-      root board (``--target=''``), ``'error'`` warns and falls back to root.
-    - **GIF:** animated multi-board is the natural single-file form; ensure an
-      animate interval.
-    - **PDF (LaTeX):** multipage PDF; ``\\includegraphics`` embeds page 1 only.
-      Honor ``:target:``; if unset, warn and render the root board.
     """
     options = dict(resolved_options)
-    if not is_multiboard(script):
+    mode = resolve_multiboard_mode(
+        script, fmt, options, config, builder_name=builder_name
+    )
+    if mode == "single":
         return options, None
 
-    has_target = options.get("target") not in (None, "")
     animate = int(options.get("animate_interval") or 0)
 
-    if fmt == "svg":
-        policy = getattr(config, "d2_multiboard_svg", "animate")
-        # Precedence (plan §6 step 7): an explicit per-directive :target: is an
-        # unambiguous author choice and wins over the *policy default* animate.
-        # An explicit animate_interval (> 0) is an equally explicit author
-        # choice and takes precedence over :target:. So: explicit animate first,
-        # then explicit :target:, then the policy default.
-        if animate > 0:
-            return options, None
-        if has_target:
-            return options, None
-        if policy == "animate":
-            options["animate_interval"] = _DEFAULT_ANIMATE_MS
-            return options, None
-        if policy == "error":
-            return (
-                dict(options, target=""),
-                "multi-board d2 SVG with d2_multiboard_svg='error' and no "
-                ":target:/animate; rendering the root board",
-            )
-        # policy == 'root'
-        return dict(options, target=""), None
+    if mode == "interactive":
+        if options.get("target") == "*":
+            options.pop("target", None)
+        return options, None
 
-    if fmt == "gif":
+    if mode == "animate":
         if animate <= 0:
             options["animate_interval"] = _DEFAULT_ANIMATE_MS
         return options, None
 
+    if mode == "expand":
+        if options.get("target") == "*":
+            options.pop("target", None)
+        return options, None
+
+    if mode == "error":
+        if fmt == "pdf":
+            return (
+                options,
+                "multi-board d2 in LaTeX shows the first board; "
+                "set :target: to choose a specific board",
+            )
+        return (
+            dict(options, target=""),
+            "multi-board d2 SVG with d2_multiboard_svg='error' and no "
+            ":target:/animate; rendering the root board",
+        )
+
+    # mode == 'root'
     if fmt == "pdf":
         # A multi-board PDF written with NO --target produces a valid multipage
         # PDF (verified d2 v0.9.0); LaTeX's \includegraphics embeds page 1.
-        # Passing --target='' instead errors ("paged export requires at least
-        # one renderable board"), so we must leave target UNSET here.
-        if has_target:
-            return options, None
+        # Passing --target='' instead errors when root has layer links, so we
+        # leave target UNSET here.
         return (
             options,
             "multi-board d2 in LaTeX shows the first board; "
             "set :target: to choose a specific board",
         )
-
-    return options, None
+    return dict(options, target=""), None
 
 
 # Default animated-SVG/GIF frame interval (ms) when a multi-board diagram needs
