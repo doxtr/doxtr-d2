@@ -36,7 +36,7 @@ from .nodes import (
     texinfo_visit_d2node,
 )
 
-__version__ = "0.5.1"
+__version__ = "0.5.2"
 
 __all__ = ["setup", "__version__", "D2Error", "d2node", "D2Directive"]
 
@@ -79,10 +79,12 @@ def _register_config_values(app: Any) -> None:
     add("d2_dark_theme_overrides", {}, "env", [dict])
     add("d2_dark_html", False, "env", [bool])
 
-    # Links / LaTeX / behavior.
+    # Links / LaTeX / Confluence / behavior.
     add("d2_allowed_link_schemes", None, "env", [list, type(None)])
     add("d2_latex_max_width", r"\linewidth", "env", [str])
     add("d2_strict", False, "env", [bool])
+    add("d2_confluence_mode", "auto", "env", [str])
+    add("d2_confluence_macro", None, "env", [str, type(None)])
 
 
 def _register_static_assets(app: Any) -> None:

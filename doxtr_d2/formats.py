@@ -30,6 +30,7 @@ DEFAULT_BUILDER_FORMATS: Dict[str, str] = {
     "epub": "svg",
     "latex": "pdf",
     "confluence": "png",
+    "singleconfluence": "png",
 }
 
 # Builders whose translator ultimately emits an HTML ``<img>``/``<object>``.

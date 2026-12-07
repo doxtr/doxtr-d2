@@ -1,69 +1,75 @@
-"""Confluence builder support for d2 diagrams.
-
-The core extension renders d2 diagrams by emitting a custom :class:`d2node`
-and registering per-builder *translator visitors* (``nodes.py``) for the html,
-latex, text, man and texinfo builders. ``sphinxcontrib-confluencebuilder`` has
-no visitor for ``d2node``, so without this module every d2 diagram is silently
-dropped from a ``make confluence`` build -- even though ``formats.py`` already
-declares ``confluence -> png`` in :data:`DEFAULT_BUILDER_FORMATS`.
-
-A translator visitor alone is *not* sufficient for Confluence. The Confluence
-builder uploads images as page attachments, and it discovers those attachments
-by scanning each resolved doctree for docutils ``image`` nodes *before*
-translation (``ConfluenceBuilder.assemble_doctree`` ->
-``ConfluenceAssetManager.preprocess_doctree``). A ``d2node`` is never an
-``image``, so an image referenced only at write time would never be uploaded
-and the diagram would render as a broken attachment reference.
-
-Fix: a :class:`~sphinx.transforms.post_transforms.SphinxPostTransform`
-(restricted to the confluence builders) that runs during the resolve phase --
-early enough that its result is persisted into the doctree the asset manager
-later reads. It renders each ``d2node`` to a raster image under the builder
-image dir and replaces the node with a real ``image`` node. The Confluence
-builder then collects, uploads and references the attachment, and the existing
-figure/caption wrapper is rendered by the builder's native handlers.
-
-This module is self-contained and import-guarded: if Sphinx's post-transform
-base class is unavailable the registration is a no-op, so the core extension
-keeps working for every other builder.
-"""
+"""Confluence builder support for d2 diagrams."""
 
 from __future__ import annotations
 
 import os
-from typing import Any
+from pathlib import Path
+from typing import Any, Optional, Tuple
 
 from docutils import nodes as docutils_nodes
 from sphinx.util import logging as sphinx_logging
 
 from . import formats
-from .nodes import _render_to_image, d2node
+from .nodes import _read_script, _render_to_image, d2node
 
 logger = sphinx_logging.getLogger(__name__)
 
-# Confluence's storage format embeds raster/vector attachments; a flat raster
-# is the most portable, so fall back to png when the resolved format is not an
-# image Confluence can attach (pdf/gif are page-embed formats for other
-# builders). svg is kept when explicitly resolved, since Confluence can attach
-# and render svg.
+# Confluence's storage format embeds raster/vector attachments as well as
+# native D2 macros when a Confluence D2 macro plugin is installed.
 _CONFLUENCE_EMBEDDABLE = frozenset({"png", "svg"})
 
 
-class ConfluenceD2PostTransform:
-    """Replace every ``d2node`` with a rendered ``image`` node (Confluence).
+def _detect_d2_confluence_caps(app_or_cfg: Any, config: Any) -> Tuple[Optional[str], bool]:
+    """Return ``(macro_name, supports_svg)`` for Confluence output."""
+    explicit_macro = getattr(config, "d2_confluence_macro", None) if config else None
+    macro_name = str(explicit_macro).strip() if isinstance(explicit_macro, str) and explicit_macro.strip() else None
 
-    Registered only for the ``confluence``/``singleconfluence`` builders via
-    :func:`register`. The class body is assembled lazily in :func:`register`
-    so importing this module never hard-depends on Sphinx internals.
-    """
+    try:
+        from doxtr_theme_core.confluence import detect_confluence_capabilities
+
+        caps = detect_confluence_capabilities(app_or_cfg or config)
+        if not macro_name:
+            macro_name = caps.macro_for("d2")
+        return macro_name, bool(caps.supports_svg)
+    except ImportError:
+        if config is None:
+            return macro_name, True
+        if not macro_name:
+            plugins = getattr(config, "doxtr_confluence_plugins", {}) or {}
+            if isinstance(plugins, dict):
+                val = plugins.get("d2")
+                if isinstance(val, str) and val.strip():
+                    macro_name = val.strip()
+        svg_flag = getattr(config, "doxtr_confluence_svg", "auto")
+        supports_svg = True
+        if isinstance(svg_flag, bool):
+            supports_svg = svg_flag
+        elif isinstance(svg_flag, str) and svg_flag.strip().lower() in {"false", "0", "off", "no"}:
+            supports_svg = False
+        return macro_name, supports_svg
+
+
+def _build_d2_macro_xml(script: str, *, macro_name: str) -> str:
+    """Build Confluence Storage XHTML for a D2 macro plugin."""
+    try:
+        from doxtr_theme_core.confluence import build_d2_confluence_macro
+
+        return str(build_d2_confluence_macro(script, macro_name=macro_name))
+    except ImportError:
+        safe_body = script.replace("]]>", "]]]]><![CDATA[>")
+        return (
+            f'<ac:structured-macro ac:name="{macro_name}" ac:schema-version="1">'
+            f"<ac:plain-text-body><![CDATA[{safe_body}]]></ac:plain-text-body>"
+            "</ac:structured-macro>"
+        )
+
+
+class ConfluenceD2PostTransform:
+    """Replace every ``d2node`` with a rendered ``image`` or Confluence macro node."""
 
 
 def register(app: Any) -> None:
-    """Register the Confluence d2 post-transform on *app*.
-
-    Safe to call unconditionally from the extension ``setup``; it is a no-op if
-    Sphinx's ``SphinxPostTransform`` base class cannot be imported.
-    """
+    """Register the Confluence d2 post-transform on *app*."""
     try:
         from sphinx.transforms.post_transforms import SphinxPostTransform
     except Exception:  # pragma: no cover - defensive (very old Sphinx)
@@ -84,31 +90,69 @@ def register(app: Any) -> None:
             app_obj = getattr(self.env, "_app", None) or self.app
             builder = app_obj.builder
             for node in list(self.document.findall(d2node)):
-                _convert_node(node, builder)
+                _convert_node(node, builder, app=app_obj)
 
     app.add_post_transform(_ConfluenceD2PostTransform)
 
 
-def _convert_node(node: d2node, builder: Any) -> None:
-    """Render *node* to an image and replace it with an ``image`` node."""
-    fmt = formats.resolve_format(
-        builder.name, node.get("options", {}), builder.config
-    )
+def _convert_node(node: d2node, builder: Any, *, app: Any = None) -> None:
+    """Render *node* to a Confluence D2 macro, standalone SVG, or PNG ``image``."""
+    config = getattr(builder, "config", None)
+    app_obj = app or getattr(builder, "_app", None) or getattr(builder, "app", None)
+    mode = str(getattr(config, "d2_confluence_mode", "auto") or "auto").strip().lower()
+    macro_name, supports_svg = _detect_d2_confluence_caps(app_obj or config, config)
+
+    options = node.get("options", {}) or {}
+    # 1. Native D2 Confluence macro when configured/detected (skip pre-rendered boards)
+    if (
+        mode in {"auto", "macro"}
+        and macro_name
+        and not node.get("pre_rendered_file")
+        and not options.get("format")
+    ):
+        try:
+            script = _read_script(node)
+        except OSError:
+            script = ""
+        if script.strip():
+            storage_xml = _build_d2_macro_xml(
+                script,
+                macro_name=macro_name,
+            )
+            node.replace_self(docutils_nodes.raw("", storage_xml, format="confluence_storage"))
+            return
+
+    # 2. Image attachment fallback/mode: respect explicit :format: / d2_builder_formats,
+    # otherwise upgrade to crisp SVG whenever Confluence supports SVG.
+    user_map = (getattr(config, "d2_builder_formats", {}) or {}) if config else {}
+    has_explicit_fmt = bool(options.get("format")) or (builder.name in user_map)
+    fmt = formats.resolve_format(builder.name, options, config)
+    if mode == "png" and not options.get("format"):
+        fmt = "png"
+    elif mode == "svg" and not options.get("format"):
+        fmt = "svg"
+    elif not has_explicit_fmt and mode == "auto" and supports_svg:
+        fmt = "svg"
+
     if fmt not in _CONFLUENCE_EMBEDDABLE:
-        # pdf/gif are not Confluence-embeddable attachments; fall back to png.
         fmt = "png"
 
     out_name = node.get("pre_rendered_file") or _render_to_image(node, builder, fmt)
     if out_name is None:
-        # Render failed (already warned by _render_to_image). Drop the node so
-        # the Confluence translator does not choke on an unknown d2node.
         node.parent.remove(node)
         return
 
-    options = node.get("options", {}) or {}
-    # uri is relative to the build output dir. The Confluence asset manager's
-    # find_env_abspath() checks the source dir first and then falls back to the
-    # output dir, which is where _render_to_image writes the file.
+    if fmt == "svg" and getattr(builder, "outdir", None) and getattr(builder, "imagedir", None):
+        svg_path = Path(str(builder.outdir)) / str(builder.imagedir) / str(out_name)
+        if svg_path.is_file():
+            try:
+                from doxtr_theme_core.confluence import prepare_standalone_svg
+
+                normalized = prepare_standalone_svg(svg_path.read_text(encoding="utf-8"))
+                svg_path.write_text(normalized, encoding="utf-8")
+            except ImportError:
+                pass
+
     uri = os.path.join(builder.imagedir, out_name).replace(os.sep, "/")
 
     image = docutils_nodes.image(uri=uri)
