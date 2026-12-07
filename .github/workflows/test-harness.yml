@@ -62,9 +62,10 @@ jobs:
 
               # Install doxtr-d2 with dev + integration extras. theme-core>=1.1.9
               # is the earliest release exporting the four integration APIs.
+              pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
                 || pip install -e /workspaces/docs
-              pip install "doxtr-theme-core>=0.5.0" "doxtr-epub-theme-core>=0.4.0" "doxtr-pdf-theme-core>=2.2.0" doxtr-xlink --upgrade || true
+              pip install "doxtr-theme-core>=0.6.1" "doxtr-epub-layout-core>=0.1.0" "doxtr-pdf-layout-core>=0.1.0" doxtr-xlink --upgrade
 
               cd test_harness
               python test_runner.py
@@ -78,9 +79,10 @@ jobs:
             doxtr/reactor:latest \
             bash -c '
               set -euo pipefail
+              pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
                 || pip install -e /workspaces/docs
-              pip install pytest pytest-cov "doxtr-theme-core>=0.5.0" "doxtr-epub-theme-core>=0.4.0" "doxtr-pdf-theme-core>=2.2.0" --upgrade || true
+              pip install pytest pytest-cov "doxtr-theme-core>=0.6.1" "doxtr-epub-layout-core>=0.1.0" "doxtr-pdf-layout-core>=0.1.0" --upgrade
               python -m pytest tests/ -v --tb=short
             '
 

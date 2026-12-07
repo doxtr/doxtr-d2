@@ -2,7 +2,7 @@
 #
 # Mirrors the theme-core harness layout. `make html` builds HTML; `make
 # latexpdf` builds a light-mode PDF; `make latexpdf-dark` builds a dark-mode PDF
-# (requires lualatex + doxtr-pdf-theme-core).
+# (requires lualatex + doxtr-pdf-layout-core).
 
 SPHINXBUILD ?= sphinx-build
 SOURCEDIR    = source

@@ -2,7 +2,7 @@
 
 A Sphinx extension that renders [d2](https://d2lang.com/) diagrams via the
 external `d2` binary, with first-class
-[`doxtr-pdf-theme-core`](https://github.com/doxtr/doxtr-pdf-theme-core)
+[`doxtr-pdf-layout-core`](https://github.com/doxtr/doxtr-pdf-layout-core)
 integration for flawless light/dark LaTeX→PDF output.
 
 The extension works **standalone** — the theme-core dependency is soft
@@ -27,7 +27,7 @@ pip install doxtr-d2
 Optional extras:
 
 ```bash
-pip install "doxtr-d2[theme]"   # doxtr-pdf-theme-core dark-palette integration
+pip install "doxtr-d2[theme]"   # doxtr-pdf-layout-core dark-palette integration
 pip install "doxtr-d2[xlink]"   # doxtr-xlink :xlink: link support
 pip install "doxtr-d2[all]"     # all runtime integrations (theme + xlink)
 pip install "doxtr-d2[dev]"     # test/dev dependencies
@@ -164,11 +164,10 @@ LaTeX build the core swaps the directive argument to the `_dark` file. When a
 swap occurs the auto-generated `theme-overrides` are skipped so the hand-authored
 file speaks for itself.
 
-> **theme-core version floor.** The four integration APIs (`get_dark_mode_context`,
+> **layout-core version floor.** The four integration APIs (`get_dark_mode_context`,
 > `is_dark_mode_active`, `register_dark_swap_directive`, `mark_image_dark_ready`)
-> are exported since **1.1.9**, so the optional `theme` extra pins
-> `doxtr-pdf-theme-core>=1.1.9`. (The original plan tentatively named `>=1.1.10`;
-> 1.1.9 is the earliest release verified to export all four.)
+> are exported since **0.1.0**, so the optional `theme` extra pins
+> `doxtr-pdf-layout-core>=0.1.0`.
 
 ## Links in diagrams
 
@@ -222,7 +221,7 @@ and renders multi-board diagrams appropriately per builder:
     sequences with **Prev / Next** buttons or `ArrowLeft` / `ArrowRight` (`Esc`
     climbs up/back).
   - **Light / Dark sync:** embeds both light and dark themes + theme-core
-    palette overrides so switching themes in `doxtr-html-theme-core` preserves
+    palette overrides so switching themes in `doxtr-html-layout-core` preserves
     the active layer/scenario/step.
   - Other policies: `"animate"` (single animated SVG, also triggered by
     `:animate_interval:` > 0), `"expand"` (separate level-by-level `<object>`

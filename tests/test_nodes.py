@@ -244,7 +244,7 @@ def test_multiboard_epub_expands_with_paired_dark_svgs_and_no_js(tmp_path):
     import xml.etree.ElementTree as ET
     import zipfile
 
-    pytest.importorskip("doxtr_epub_theme_core")
+    pytest.importorskip("doxtr_epub_layout_core")
 
     body = (
         "Title\n=====\n\n.. d2::\n"
@@ -260,7 +260,7 @@ def test_multiboard_epub_expands_with_paired_dark_svgs_and_no_js(tmp_path):
         body,
         "epub",
         conf_extra=(
-            "extensions = ['doxtr_d2', 'doxtr_epub_theme_core']\n"
+            "extensions = ['doxtr_d2', 'doxtr_epub_layout_core']\n"
             "epub_theme = 'doxtr_epub_core'\n"
             "epub_basename = 'mb'\n"
             "numfig = True\n"
@@ -477,7 +477,7 @@ def test_epub_core_emits_paired_native_dark_svg(tmp_path):
     import re
     import zipfile
 
-    pytest.importorskip("doxtr_epub_theme_core")
+    pytest.importorskip("doxtr_epub_layout_core")
 
     def _assert_native_dark_svg(svg_text: str) -> None:
         m = re.search(
@@ -492,7 +492,7 @@ def test_epub_core_emits_paired_native_dark_svg(tmp_path):
         if ".dark-code{" in svg_text:
             assert ".dark-code{display: block}" in svg_text
 
-    # With doxtr_epub_theme_core in auto mode: emits paired native -dark.svg and zero orphans
+    # With doxtr_epub_layout_core in auto mode: emits paired native -dark.svg and zero orphans
     epub_dir = tmp_path / "with_core"
     epub_dir.mkdir()
     out_core = _build(
@@ -500,7 +500,7 @@ def test_epub_core_emits_paired_native_dark_svg(tmp_path):
         _INLINE,
         "epub",
         conf_extra=(
-            "extensions = ['doxtr_d2', 'doxtr_epub_theme_core']\n"
+            "extensions = ['doxtr_d2', 'doxtr_epub_layout_core']\n"
             "epub_theme = 'doxtr_epub_core'\n"
             "epub_basename = 'd2auto'\n"
             "doxtr_color_scheme = 'auto'\n"

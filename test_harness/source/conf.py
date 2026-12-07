@@ -2,7 +2,7 @@
 #
 # This exercises the extension end-to-end: inline + file diagrams, captions,
 # links (:ref: / :xlink: / custom scheme), multi-board, sketch, layouts, and --
-# when doxtr-pdf-theme-core is installed -- the dark palette integration and the
+# when doxtr-pdf-layout-core is installed -- the dark palette integration and the
 # _dark file swap. The harness runner (test_runner.py) builds this to HTML and,
 # where lualatex is available, to light + dark PDF.
 
@@ -27,15 +27,15 @@ try:
 except ImportError:
     pass
 
-# doxtr-pdf-theme-core is optional and is a *PDF/LaTeX* theme + inline
+# doxtr-pdf-layout-core is optional and is a *PDF/LaTeX* layout + inline
 # generators (not an HTML theme). Loading it as an extension is what lights up
 # the dark-palette integration on the LaTeX path; we do NOT set html_theme from
 # it. Register it as an extension when importable so config values exist.
 try:
-    import doxtr_pdf_theme_core  # noqa: F401
+    import doxtr_pdf_layout_core  # noqa: F401
 
-    if hasattr(doxtr_pdf_theme_core, "setup"):
-        extensions.append("doxtr_pdf_theme_core")
+    if hasattr(doxtr_pdf_layout_core, "setup"):
+        extensions.append("doxtr_pdf_layout_core")
 except ImportError:
     pass
 
@@ -47,7 +47,7 @@ except ImportError:
 # installed.
 doxtr_semantic_palette = {"page": "#F5F0E8"}
 try:
-    import doxtr_pdf_theme_core  # noqa: F401
+    import doxtr_pdf_layout_core  # noqa: F401
 
     doxtr_adapt_colors_to_page = True
 except ImportError:

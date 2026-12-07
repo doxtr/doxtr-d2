@@ -1,4 +1,4 @@
-"""Soft integration with ``doxtr-pdf-theme-core`` for dark-mode d2 diagrams.
+"""Soft integration with ``doxtr-pdf-layout-core`` for dark-mode d2 diagrams.
 
 d2's ``--dark-theme`` only affects a *browser* in dark mode; a static PDF needs
 an explicit theme. So for dark PDF/SVG we compute a custom d2 ``theme-overrides``
@@ -48,8 +48,8 @@ try:  # pragma: no cover - exercised via presence/absence in the harness
             mark_image_dark_ready,
         )
     except ImportError:
-        import doxtr_pdf_theme_core as _core  # noqa: F401
-        from doxtr_pdf_theme_core import (
+        import doxtr_pdf_layout_core as _core  # noqa: F401
+        from doxtr_pdf_layout_core import (
             get_dark_mode_context,
             is_dark_mode_active,
             register_dark_swap_directive,
@@ -142,7 +142,7 @@ def relative_luminance(hex_color: str) -> float:
             try:
                 from doxtr_theme_core.colors import _get_luminance
             except ImportError:
-                from doxtr_pdf_theme_core.utils import _get_luminance
+                from doxtr_pdf_layout_core.utils import _get_luminance
 
             return _get_luminance(hex_color)
         except (ImportError, AttributeError, TypeError) as exc:
@@ -329,7 +329,7 @@ def resolve_theme_dark_context(config: Any) -> Optional[Dict[str, Any]]:
         return ctx
 
     try:
-        from doxtr_pdf_theme_core import get_dark_palette
+        from doxtr_pdf_layout_core import get_dark_palette
 
         pal = get_dark_palette(config)
         if isinstance(pal, dict) and pal:

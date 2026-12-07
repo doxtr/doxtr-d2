@@ -7,7 +7,7 @@ Builds a self-contained HTML widget from a directory of SVGs produced by ``d2``:
   URLs (with ``target="_blank"`` when enabled) and Sphinx ``:ref:``/``:doc:``
   cross-references.
 - Adapts ``d2``'s ``@media screen and (prefers-color-scheme:dark)`` CSS rules so
-  theme toggles in ``doxtr-html-theme-core`` (``html[data-color-scheme="dark"]``
+  theme toggles in ``doxtr-html-layout-core`` (``html[data-color-scheme="dark"]``
   / ``"light"``) and OS auto mode both switch diagram colors cleanly without
   resetting the currently active board.
 - Emits an accessible toolbar (Back, Up, Breadcrumbs, plus dynamic Layers /

@@ -34,7 +34,7 @@ Alignment and width
 Dark palette
 ------------
 
-When ``doxtr-pdf-theme-core`` is installed and the build is a dark LaTeX build
+When ``doxtr-pdf-layout-core`` is installed and the build is a dark LaTeX build
 (``-D doxtr_dark_mode=1``), this diagram is rendered with a custom
 ``theme-overrides`` block derived from the core's dark palette. In a light or
 standalone build it renders normally.

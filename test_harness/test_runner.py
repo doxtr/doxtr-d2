@@ -161,7 +161,7 @@ def _check_n7_background(html_dir: Path) -> None:
     adaptation is inactive (white page / adaptation disabled).
     """
     try:
-        import doxtr_pdf_theme_core  # noqa: F401
+        import doxtr_pdf_layout_core  # noqa: F401
     except ImportError:
         print("  N7 page-background check skipped (theme core absent)")
         return

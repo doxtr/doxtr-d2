@@ -1,7 +1,7 @@
 """doxtr-d2 -- a Sphinx extension that renders d2 diagrams.
 
 Renders ``.. d2::`` directives via the external ``d2`` binary, with first-class
-``doxtr-pdf-theme-core`` integration for flawless light/dark LaTeX->PDF output.
+``doxtr-pdf-layout-core`` integration for flawless light/dark LaTeX->PDF output.
 The extension works standalone (the theme-core dependency is soft/optional);
 dark-palette integration lights up automatically when the core is importable.
 
@@ -36,7 +36,7 @@ from .nodes import (
     texinfo_visit_d2node,
 )
 
-__version__ = "0.5.0"
+__version__ = "0.5.1"
 
 __all__ = ["setup", "__version__", "D2Error", "d2node", "D2Directive"]
 

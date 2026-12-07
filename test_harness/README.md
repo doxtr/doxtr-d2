@@ -3,7 +3,7 @@
 An end-to-end Sphinx project that exercises the `doxtr-d2` extension. It renders
 inline and file-based diagrams, captions, links (`:ref:` / `:xlink:` /
 custom-scheme), multi-board compositions, sketch/layout styling, and -- when
-[`doxtr-pdf-theme-core`](https://github.com/doxtr/doxtr-pdf-theme-core) is
+[`doxtr-pdf-layout-core`](https://github.com/doxtr/doxtr-pdf-layout-core) is
 installed -- the dark palette integration and `_dark` file swap.
 
 ## Running
