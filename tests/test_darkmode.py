@@ -308,3 +308,29 @@ def test_build_interactive_html_injection_embeds_light_and_dark(monkeypatch):
     assert "#F5F0E8" in prefix
     assert "dark-theme-overrides: {" in prefix
     assert "#1A1A1A" in prefix
+
+
+def test_build_theme_overrides_grid_dark_neon_orange_and_cyan():
+    grid_ctx = {
+        "active": True,
+        "strategy": "auto",
+        "palette": {
+            "primary": "#FF8300",
+            "secondary": "#00D8FF",
+            "info": "#22E5FF",
+            "success": "#00E699",
+            "warning": "#FFB81C",
+            "danger": "#FF4D5A",
+            "page": "#060912",
+        },
+        "text_color": "#EAF4FF",
+        "page_color": "#060912",
+    }
+    ov = darkmode.build_theme_overrides(grid_ctx)
+    assert ov["N7"].upper() == "#060912"
+    assert ov["N1"].upper() == "#EAF4FF"
+    assert ov["B3"].upper() == "#FF8300"
+    assert ov["B2"].upper() in ("#FF8300", "#EAF4FF")
+    assert ov["AA2"].upper() in ("#00D8FF", "#EAF4FF")
+    assert "AA4" in ov
+

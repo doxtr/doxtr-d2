@@ -1,12 +1,12 @@
 .doxtr-d2-viewer {
-  --d2-viewer-bg: var(--doxtr-surface, #ffffff);
-  --d2-viewer-bar-bg: var(--doxtr-surface-subtle, #f6f8fa);
-  --d2-viewer-border: var(--doxtr-border, #d0d7de);
-  --d2-viewer-text: var(--doxtr-text, #1f2328);
-  --d2-viewer-muted: var(--doxtr-muted, #57606a);
-  --d2-viewer-accent: var(--doxtr-primary, #0969da);
-  --d2-viewer-accent-fg: var(--doxtr-on-primary, #ffffff);
-  --d2-viewer-pill-bg: var(--doxtr-surface, #ffffff);
+  --d2-viewer-bg: var(--dd-surface, var(--doxtr-surface, #ffffff));
+  --d2-viewer-bar-bg: var(--dd-surface-alt, var(--doxtr-surface-subtle, #f6f8fa));
+  --d2-viewer-border: var(--dd-border, var(--doxtr-border, #d0d7de));
+  --d2-viewer-text: var(--dd-text, var(--doxtr-text, #1f2328));
+  --d2-viewer-muted: var(--dd-text-muted, var(--doxtr-muted, #57606a));
+  --d2-viewer-accent: var(--dd-primary, var(--doxtr-primary, #0969da));
+  --d2-viewer-accent-fg: var(--dd-on-primary, var(--doxtr-on-primary, #ffffff));
+  --d2-viewer-pill-bg: var(--dd-surface, var(--doxtr-surface, #ffffff));
   --d2-viewer-radius: var(--doxtr-radius, 8px);
 
   border: 1px solid var(--d2-viewer-border);
@@ -33,26 +33,26 @@
 }
 
 html[data-color-scheme="dark"] .doxtr-d2-viewer {
-  --d2-viewer-bg: var(--doxtr-surface, #1e1e2e);
-  --d2-viewer-bar-bg: var(--doxtr-surface-subtle, #252536);
-  --d2-viewer-border: var(--doxtr-border, #3e3e52);
-  --d2-viewer-text: var(--doxtr-text, #e6edf3);
-  --d2-viewer-muted: var(--doxtr-muted, #9da7b3);
-  --d2-viewer-accent: var(--doxtr-primary, #58a6ff);
-  --d2-viewer-accent-fg: var(--doxtr-on-primary, #0d1117);
-  --d2-viewer-pill-bg: var(--doxtr-surface, #1e1e2e);
+  --d2-viewer-bg: var(--dd-surface, var(--doxtr-surface, #1e1e2e));
+  --d2-viewer-bar-bg: var(--dd-surface-alt, var(--doxtr-surface-subtle, #252536));
+  --d2-viewer-border: var(--dd-border, var(--doxtr-border, #3e3e52));
+  --d2-viewer-text: var(--dd-text, var(--doxtr-text, #e6edf3));
+  --d2-viewer-muted: var(--dd-text-muted, var(--doxtr-muted, #9da7b3));
+  --d2-viewer-accent: var(--dd-primary, var(--doxtr-primary, #58a6ff));
+  --d2-viewer-accent-fg: var(--dd-on-primary, var(--doxtr-on-primary, #0d1117));
+  --d2-viewer-pill-bg: var(--dd-surface, var(--doxtr-surface, #1e1e2e));
 }
 
 @media screen and (prefers-color-scheme: dark) {
   html:not([data-color-scheme="light"]) .doxtr-d2-viewer {
-    --d2-viewer-bg: var(--doxtr-surface, #1e1e2e);
-    --d2-viewer-bar-bg: var(--doxtr-surface-subtle, #252536);
-    --d2-viewer-border: var(--doxtr-border, #3e3e52);
-    --d2-viewer-text: var(--doxtr-text, #e6edf3);
-    --d2-viewer-muted: var(--doxtr-muted, #9da7b3);
-    --d2-viewer-accent: var(--doxtr-primary, #58a6ff);
-    --d2-viewer-accent-fg: var(--doxtr-on-primary, #0d1117);
-    --d2-viewer-pill-bg: var(--doxtr-surface, #1e1e2e);
+    --d2-viewer-bg: var(--dd-surface, var(--doxtr-surface, #1e1e2e));
+    --d2-viewer-bar-bg: var(--dd-surface-alt, var(--doxtr-surface-subtle, #252536));
+    --d2-viewer-border: var(--dd-border, var(--doxtr-border, #3e3e52));
+    --d2-viewer-text: var(--dd-text, var(--doxtr-text, #e6edf3));
+    --d2-viewer-muted: var(--dd-text-muted, var(--doxtr-muted, #9da7b3));
+    --d2-viewer-accent: var(--dd-primary, var(--doxtr-primary, #58a6ff));
+    --d2-viewer-accent-fg: var(--dd-on-primary, var(--doxtr-on-primary, #0d1117));
+    --d2-viewer-pill-bg: var(--dd-surface, var(--doxtr-surface, #1e1e2e));
   }
 }
 
