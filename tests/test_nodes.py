@@ -552,7 +552,7 @@ def test_epub_core_emits_paired_native_dark_svg(tmp_path):
 
 @_skip_no_d2
 def test_html_auto_dual_transparent_png_floodfill_and_dark_sibling(tmp_path):
-    from PIL import Image
+    Image = pytest.importorskip("PIL.Image")
 
     pytest.importorskip("doxtr_html_layout_core")
 
