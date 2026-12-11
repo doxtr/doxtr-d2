@@ -42,10 +42,15 @@ try:  # pragma: no cover - exercised via presence/absence in the harness
     try:
         import doxtr_theme_core as _core  # noqa: F401
         from doxtr_theme_core import (
+            find_dark_source_sibling,
             get_dark_mode_context,
             is_dark_mode_active,
-            register_dark_swap_directive,
             mark_image_dark_ready,
+            mark_image_native_handled,
+            register_dark_swap_directive,
+            register_native_image_pair,
+            resolve_image_theme_contexts,
+            should_emit_dual_theme_images,
         )
     except ImportError:
         import doxtr_pdf_layout_core as _core  # noqa: F401
@@ -55,6 +60,11 @@ try:  # pragma: no cover - exercised via presence/absence in the harness
             register_dark_swap_directive,
             mark_image_dark_ready,
         )
+        find_dark_source_sibling = None  # type: ignore[assignment]
+        mark_image_native_handled = None  # type: ignore[assignment]
+        register_native_image_pair = None  # type: ignore[assignment]
+        resolve_image_theme_contexts = None  # type: ignore[assignment]
+        should_emit_dual_theme_images = None  # type: ignore[assignment]
 
     HAVE_CORE = True
 except ImportError:
@@ -63,6 +73,11 @@ except ImportError:
     is_dark_mode_active = None  # type: ignore[assignment]
     register_dark_swap_directive = None  # type: ignore[assignment]
     mark_image_dark_ready = None  # type: ignore[assignment]
+    find_dark_source_sibling = None  # type: ignore[assignment]
+    mark_image_native_handled = None  # type: ignore[assignment]
+    register_native_image_pair = None  # type: ignore[assignment]
+    resolve_image_theme_contexts = None  # type: ignore[assignment]
+    should_emit_dual_theme_images = None  # type: ignore[assignment]
     HAVE_CORE = False
 
 # The four symbols we depend on. Used to detect version skew (core present but a
@@ -176,7 +191,22 @@ def contrast_ratio(a: str, b: str) -> float:
 # --------------------------------------------------------------------------- #
 
 
-def build_theme_overrides(ctx: Dict[str, Any]) -> Dict[str, str]:
+def is_transparent_enabled(config: Any) -> bool:
+    """Return True when generated D2 diagrams should default to transparent canvas."""
+    explicit = getattr(config, "d2_transparent", None)
+    if explicit is not None:
+        return bool(explicit)
+    global_flag = getattr(config, "doxtr_image_transparent", None)
+    if global_flag is not None:
+        return bool(global_flag)
+    return True
+
+
+def build_theme_overrides(
+    ctx: Dict[str, Any],
+    *,
+    transparent: bool = False,
+) -> Dict[str, str]:
     """Build a complete d2 ``theme-overrides`` slot map from a dark-mode context.
 
     *ctx* mirrors the shape returned by the core's ``get_dark_mode_context``:
@@ -236,6 +266,9 @@ def build_theme_overrides(ctx: Dict[str, Any]) -> Dict[str, str]:
         worst_fill = min(fill_slots, key=lambda s: contrast_ratio(color, overrides[s]))
         if contrast_ratio(color, overrides[worst_fill]) < _MIN_RATIO:
             overrides[label_slot] = text
+
+    if transparent:
+        overrides["N7"] = "transparent"
 
     return overrides
 
@@ -302,13 +335,54 @@ def resolve_dark_context(config: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+def resolve_theme_light_context(config: Any) -> Optional[Dict[str, Any]]:
+    """Resolve the WCAG light-mode image theme context when theme/ref-bg is configured."""
+    if not getattr(config, "d2_use_theme_core_palette", True):
+        return None
+    has_theme_pal = bool(
+        getattr(config, "doxtr_active_semantic_palette", None)
+        or getattr(config, "doxtr_semantic_palette", None)
+        or getattr(config, "doxtr_theme_brand", None)
+        or getattr(config, "doxtr_image_reference_bg", None)
+        or _resolved_page_color(config)
+    )
+    if not has_theme_pal:
+        return None
+    if resolve_image_theme_contexts is not None:
+        try:
+            light_img, _ = resolve_image_theme_contexts(config)
+            return {
+                "active": True,
+                "strategy": "light",
+                "palette": dict(light_img.palette),
+                "page_color": light_img.reference_bg,
+                "text_color": light_img.text,
+            }
+        except (ImportError, AttributeError, TypeError, ValueError) as exc:
+            logger.debug("doxtr-d2: resolve_image_theme_contexts (light) unavailable (%s)", exc)
+    return None
+
+
 def resolve_theme_dark_context(config: Any) -> Optional[Dict[str, Any]]:
     """Resolve the dark palette context even when active color scheme is ``auto``.
 
-    Tries ``doxtr_theme_core.resolve_theme_palettes`` first so ``auto`` EPUB
-    builds obtain the exact same WCAG-checked dark palette as dark builds,
-    falling back to ``resolve_dark_context`` or ``get_dark_palette``.
+    Tries ``doxtr_theme_core.resolve_image_theme_contexts`` and
+    ``resolve_theme_palettes`` first so ``auto`` HTML/EPUB builds and configured
+    ``doxtr_image_reference_bg_dark`` obtain exact WCAG-checked dark palettes.
     """
+    if resolve_image_theme_contexts is not None:
+        try:
+            _, dark_img = resolve_image_theme_contexts(config)
+            return {
+                "active": True,
+                "strategy": "invert",
+                "palette": dict(dark_img.palette),
+                "page_color": dark_img.reference_bg,
+                "text_color": dark_img.text,
+            }
+        except (ImportError, AttributeError, TypeError, ValueError) as exc:
+            logger.debug("doxtr-d2: resolve_image_theme_contexts unavailable (%s)", exc)
+
     try:
         from doxtr_theme_core import resolve_theme_palettes
 
@@ -345,7 +419,13 @@ def resolve_theme_dark_context(config: Any) -> Optional[Dict[str, Any]]:
     return ctx
 
 
-def mark_rendered_image_dark_ready(app: Any, filename: str, *, force: bool = False) -> None:
+def mark_rendered_image_dark_ready(
+    app: Any,
+    filename: str,
+    *,
+    force: bool = False,
+    native_handled: bool = True,
+) -> None:
     """Tell the core its dark image pipeline should skip *filename*."""
     if HAVE_CORE and mark_image_dark_ready is not None:
         try:  # pragma: no cover - depends on core presence
@@ -357,6 +437,11 @@ def mark_rendered_image_dark_ready(app: Any, filename: str, *, force: bool = Fal
                 "doxtr-d2: mark_image_dark_ready unavailable (%s); skipping",
                 exc,
             )
+    if native_handled and HAVE_CORE and mark_image_native_handled is not None and filename:
+        try:
+            mark_image_native_handled(app, filename)
+        except (ImportError, AttributeError, TypeError):
+            pass
     if app is not None and filename:
         dark_active = bool(force)
         if not dark_active and HAVE_CORE and is_dark_mode_active is not None:
@@ -472,23 +557,20 @@ def build_injection(
     *,
     dark_source_swapped: bool = False,
     force_dark: bool = False,
+    transparent: Optional[bool] = None,
 ) -> Tuple[str, int]:
     """Resolve the d2 script prefix and base ``--theme`` for a render.
 
     Returns ``(prefix, base_theme)`` where *prefix* is a
     ``vars.d2-config.theme-overrides`` header (or ``""``) prepended to the
     script, and *base_theme* is the ``--theme`` id to pass to d2.
-
-    - Dark active: base = ``d2_dark_theme``; overrides built from the core
-      palette (unless a ``_dark`` file swap already occurred, in which case we
-      let the hand-authored file speak for itself -- plan §8.3), then deep-merged
-      with the user ``d2_dark_theme_overrides`` escape hatch, then ``N7`` matched
-      to the resolved page color when configured.
-    - Light: base = ``d2_theme``; the only possible override is the light-mode
-      page-background match (plan §8.5) when the core adapts a non-white page.
     """
     dark = True if force_dark else dark_injection_active(builder, config)
     base_theme = resolve_base_theme(node_options, config, dark=dark)
+    eff_transparent = (
+        is_transparent_enabled(config) if transparent is None else bool(transparent)
+    )
+    theme_mode = str(getattr(config, "doxtr_image_theme_mode", "respect") or "respect").strip().lower()
 
     overrides: Dict[str, str] = {}
 
@@ -500,19 +582,27 @@ def build_injection(
         )
         if ctx and ctx.get("active"):
             overrides = build_theme_overrides(ctx)
+    elif not dark and not dark_source_swapped:
+        light_ctx = resolve_theme_light_context(config)
+        if light_ctx and light_ctx.get("active"):
+            overrides = build_theme_overrides(light_ctx)
 
     # User escape hatch: deep-merge over the generated block (dark path).
+    user_overrides: Dict[str, Any] = {}
     if dark:
         user_overrides = getattr(config, "d2_dark_theme_overrides", {}) or {}
         if user_overrides:
             overrides = _deep_merge(overrides, dict(user_overrides))
 
-    # Page-background match (both light and dark) -- exact N7 match to the
-    # resolved page color when the core adapts a non-white page.
-    if not force_dark and getattr(config, "d2_match_page_background", True):
-        page = _resolved_page_color(config)
-        if page:
-            overrides["N7"] = page
+    # Page-background / transparency resolution unless hand-authored _dark swap active.
+    if not dark_source_swapped:
+        has_user_n7 = bool(dark and "N7" in user_overrides and theme_mode != "force")
+        if eff_transparent and not has_user_n7:
+            overrides["N7"] = "transparent"
+        elif not eff_transparent and not force_dark and getattr(config, "d2_match_page_background", True):
+            page = _resolved_page_color(config)
+            if page:
+                overrides["N7"] = page
 
     prefix = render_theme_overrides_block(overrides) if overrides else ""
     return prefix, base_theme
@@ -524,29 +614,32 @@ def build_interactive_html_injection(
     node_options: Dict[str, Any],
     *,
     dark_source_swapped: bool = False,
+    transparent: Optional[bool] = None,
 ) -> Tuple[str, int]:
-    """Build a dual light+dark ``vars.d2-config`` header for inline HTML SVG.
-
-    When forced dark mode (e.g. ``d2_dark_html=True``) is active, delegates to
-    :func:`build_injection`. Otherwise embeds both the light theme (with light
-    page-background ``N7`` if adapted) and ``dark-theme-id`` +
-    ``dark-theme-overrides`` (derived from ``doxtr-theme-core`` if installed) so
-    switching light/dark mode in the browser updates the active diagram board in
-    place without resetting drill-down state.
-    """
+    """Build a dual light+dark ``vars.d2-config`` header for inline HTML SVG."""
     if dark_injection_active(builder, config):
         return build_injection(
             builder,
             config,
             node_options,
             dark_source_swapped=dark_source_swapped,
+            transparent=transparent,
         )
 
+    eff_transparent = (
+        is_transparent_enabled(config) if transparent is None else bool(transparent)
+    )
+    theme_mode = str(getattr(config, "doxtr_image_theme_mode", "respect") or "respect").strip().lower()
     light_theme = resolve_base_theme(node_options, config, dark=False)
     dark_theme = resolve_base_theme(node_options, config, dark=True)
 
     light_overrides: Dict[str, str] = {}
-    if getattr(config, "d2_match_page_background", True):
+    light_ctx = resolve_theme_light_context(config)
+    if light_ctx and light_ctx.get("active"):
+        light_overrides = build_theme_overrides(light_ctx)
+    if eff_transparent:
+        light_overrides["N7"] = "transparent"
+    elif getattr(config, "d2_match_page_background", True):
         page = _resolved_page_color(config)
         if page:
             light_overrides["N7"] = page
@@ -559,6 +652,8 @@ def build_interactive_html_injection(
     user_dark = getattr(config, "d2_dark_theme_overrides", {}) or {}
     if user_dark:
         dark_overrides = _deep_merge(dark_overrides, dict(user_dark))
+    if eff_transparent and not ("N7" in user_dark and theme_mode != "force"):
+        dark_overrides["N7"] = "transparent"
 
     prefix = render_d2_config_block(
         theme_id=light_theme,

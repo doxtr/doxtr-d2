@@ -114,18 +114,19 @@ def _assert_single_files(image_dir: Path) -> None:
             )
 
 
-def _resolve_actual_page() -> Optional[str]:
-    """Return the core-resolved light-mode page color, or ``None``.
+def _resolve_n7_expectation() -> Optional[tuple[str, Optional[str]]]:
+    """Return ``('transparent', None)`` or ``('color', '#RRGGBB')``, or ``None``.
 
-    Instantiates the harness config in-process so the theme-core's
-    ``config-inited`` adaptation hook runs and populates
-    ``doxtr_adaptation_state`` (the authoritative resolved value, plan §8.5).
-    Returns the ``actual_page`` color only when adaptation is *active* and the
-    page is non-white; otherwise ``None`` (nothing to assert).
+    When ``d2_transparent`` is enabled (the default since ``0.6.0``), rendered
+    D2 SVGs use ``fill-N7{fill:transparent;}`` so the document page shows
+    through while foregrounds still adapt to the resolved reference page color.
+    When ``d2_transparent`` is disabled and adaptation is active on a non-white
+    page, ``N7`` carries the resolved ``actual_page`` hex color.
     """
     import io
 
     from sphinx.application import Sphinx
+    from doxtr_d2.darkmode import is_transparent_enabled
 
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "probe"
@@ -139,26 +140,35 @@ def _resolve_actual_page() -> Optional[str]:
             status=None,
             warning=io.StringIO(),
         )
+        transparent = is_transparent_enabled(app.config)
         state = getattr(app.config, "doxtr_adaptation_state", {}) or {}
     if not state.get("active"):
         return None
+    if transparent:
+        return ("transparent", None)
     page = state.get("actual_page")
     if not page or str(page).upper() == "#FFFFFF":
         return None
-    return str(page).upper()
+    return ("color", str(page).upper())
+
+
+def _resolve_actual_page() -> Optional[str]:
+    """Return the resolved non-white ``actual_page`` color, or ``None``."""
+    expectation = _resolve_n7_expectation()
+    if expectation and expectation[0] == "color":
+        return expectation[1]
+    return None
 
 
 def _check_n7_background(html_dir: Path) -> None:
     """HARD N7 page-background assertion (plan §8.5).
 
-    When the theme core adapts a non-white page, the light/dark injection sets
-    ``N7`` to the *resolved* page color (``doxtr_adaptation_state['actual_page']``)
-    and d2 paints a full-viewport ``fill-N7`` rect. Every rendered SVG must carry
-    that exact color -- a near miss reads as a misaligned box, so this is an
-    exact match, not a substring heuristic on the raw palette.
+    Verifies that every non-dark ``d2-*.svg`` carries a transparent N7 fill when
+    ``d2_transparent`` is enabled (default), or matches the resolved non-white
+    ``actual_page`` color when ``d2_transparent`` is disabled.
 
     Skips (does not fail) only when the theme core is genuinely absent or
-    adaptation is inactive (white page / adaptation disabled).
+    adaptation is inactive.
     """
     try:
         import doxtr_pdf_layout_core  # noqa: F401
@@ -166,18 +176,34 @@ def _check_n7_background(html_dir: Path) -> None:
         print("  N7 page-background check skipped (theme core absent)")
         return
 
-    page = _resolve_actual_page()
-    if page is None:
+    expectation = _resolve_n7_expectation()
+    if expectation is None:
         print("  N7 page-background check skipped (adaptation inactive/white page)")
         return
 
+    mode, page = expectation
     image_dir = html_dir / "_images"
     svgs = sorted(s for s in image_dir.glob("d2-*.svg") if not s.stem.endswith("-dark")) if image_dir.is_dir() else []
     if not svgs:
         raise SystemExit(
-            "harness failed: adaptation active (actual_page=%s) but no rendered "
-            "SVGs found to assert the N7 page-background against" % page
+            "harness failed: adaptation active (%s) but no rendered "
+            "SVGs found to assert the N7 page-background against" % (page or mode)
         )
+
+    if mode == "transparent":
+        pat = re.compile(r"fill-N7\s*\{\s*fill\s*:\s*transparent\b", re.I)
+        missing = [
+            svg.name
+            for svg in svgs
+            if not pat.search(svg.read_text(encoding="utf-8", errors="ignore"))
+        ]
+        if missing:
+            raise SystemExit(
+                "harness failed: transparent N7 background not found in rendered SVG(s): %s"
+                % ", ".join(missing)
+            )
+        print("  N7 transparent background OK in all %d SVG(s)" % len(svgs))
+        return
 
     missing = [
         svg.name

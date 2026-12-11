@@ -40,7 +40,7 @@ from .nodes import (
     _read_script,
     _render_to_image,
     _resolve_builder_format,
-    _should_emit_epub_dark_variants,
+    _should_emit_dual_dark_variants,
     d2node,
 )
 
@@ -276,6 +276,7 @@ def _expand_node(node: d2node, builder: Any, document: Any) -> None:
         resolved.pop("layout", None)
 
     cache_dir = _multiboard_cache_dir(builder)
+    transparent = darkmode.is_transparent_enabled(config)
     try:
         cache_key, rendered_files = render.render_multiboard_backend(
             stdin_bytes,
@@ -286,6 +287,7 @@ def _expand_node(node: d2node, builder: Any, document: Any) -> None:
             fonts=getattr(config, "d2_fonts", {}) or {},
             timeout=getattr(config, "d2_timeout", 120),
             cwd=cwd,
+            transparent=transparent,
         )
     except D2Error as exc:
         if getattr(config, "d2_strict", False):
@@ -300,10 +302,11 @@ def _expand_node(node: d2node, builder: Any, document: Any) -> None:
     if not ordered_boards:
         return
 
-    # Check whether EPUB auto dark mode needs paired native -dark.<fmt> files.
+    # Check whether HTML or EPUB auto dark mode needs paired native -dark.<fmt> files.
     dark_board_files: Dict[str, str] = {}
     is_epub = str(getattr(builder, "name", "") or "").lower().startswith("epub")
-    if _should_emit_epub_dark_variants(node, builder):
+    emit_dual = _should_emit_dual_dark_variants(node, builder)
+    if emit_dual:
         try:
             dark_bytes, dark_resolved = _build_final_script(
                 node, builder, fmt, force_dark=True
@@ -318,6 +321,7 @@ def _expand_node(node: d2node, builder: Any, document: Any) -> None:
                 fonts=getattr(config, "d2_fonts", {}) or {},
                 timeout=getattr(config, "d2_timeout", 120),
                 cwd=cwd,
+                transparent=transparent,
             )
             dark_tree = boards.parse_board_tree(raw_script, cwd=cwd)
             _, dark_board_files, _ = boards.reconcile_rendered_dir(
@@ -345,7 +349,9 @@ def _expand_node(node: d2node, builder: Any, document: Any) -> None:
         flat_name = "d2-%s-b%d.%s" % (cache_key, idx, fmt)
         dst_path = os.path.join(image_dir, flat_name)
         _atomic_copy_file(src_path, dst_path, post_process=post_proc)
-        darkmode.mark_rendered_image_dark_ready(app, flat_name)
+        darkmode.mark_rendered_image_dark_ready(
+            app, flat_name, native_handled=not emit_dual
+        )
 
         meta: Dict[str, Any] = {
             "pre_rendered_file": flat_name,
@@ -356,8 +362,10 @@ def _expand_node(node: d2node, builder: Any, document: Any) -> None:
             dark_dst = os.path.join(image_dir, dark_flat)
             _atomic_copy_file(dark_board_files[board.board_id], dark_dst)
             darkmode.mark_rendered_image_dark_ready(app, dark_flat, force=True)
+            if darkmode.register_native_image_pair is not None and app is not None:
+                darkmode.register_native_image_pair(app, flat_name, dark_flat)
             env = getattr(builder, "env", None)
-            if env is not None:
+            if is_epub and env is not None:
                 native_set = getattr(env, "_doxtr_epub_native_dark_siblings", None)
                 if not isinstance(native_set, set):
                     native_set = set(native_set or ())

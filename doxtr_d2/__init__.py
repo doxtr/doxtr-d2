@@ -36,7 +36,7 @@ from .nodes import (
     texinfo_visit_d2node,
 )
 
-__version__ = "0.5.3"
+__version__ = "0.6.0"
 
 __all__ = ["setup", "__version__", "D2Error", "d2node", "D2Directive"]
 
@@ -73,7 +73,8 @@ def _register_config_values(app: Any) -> None:
     add("d2_builder_formats", {}, "env", [dict])
     add("d2_default_format", "svg", "env", [str])
 
-    # Dark / palette integration.
+    # Dark / palette / transparency integration.
+    add("d2_transparent", None, "env", [bool, type(None)])
     add("d2_use_theme_core_palette", True, "env", [bool])
     add("d2_match_page_background", True, "env", [bool])
     add("d2_dark_theme_overrides", {}, "env", [dict])

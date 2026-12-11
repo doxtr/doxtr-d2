@@ -481,13 +481,19 @@ def test_epub_core_emits_paired_native_dark_svg(tmp_path):
 
     def _assert_native_dark_svg(svg_text: str) -> None:
         m = re.search(
-            r'<rect\b[^>]*fill="#([0-9A-Fa-f]{6})"[^>]*\bfill-N7\b',
+            r'<rect\b[^>]*fill="([^"]+)"[^>]*\bfill-N7\b',
             svg_text,
         )
         assert m is not None, "dark d2 SVG missing fill-N7 canvas rect"
-        hex_bg = m.group(1)
-        channels = tuple(int(hex_bg[i : i + 2], 16) for i in (0, 2, 4))
-        assert max(channels) < 0x80, f"expected dark canvas rect fill, got #{hex_bg}"
+        fill_val = m.group(1)
+        if fill_val != "transparent":
+            hex_bg = fill_val.lstrip("#")
+            channels = tuple(int(hex_bg[i : i + 2], 16) for i in (0, 2, 4))
+            assert max(channels) < 0x80, f"expected dark/transparent canvas rect fill, got {fill_val}"
+        m_text = re.search(
+            r'fill="#([0-9A-Fa-f]{6})"[^>]*\bfill-N1\b|\bfill-N1\b[^>]*fill="#([0-9A-Fa-f]{6})"',
+            svg_text,
+        )
         assert ".dark-code{display: none}" not in svg_text
         if ".dark-code{" in svg_text:
             assert ".dark-code{display: block}" in svg_text
@@ -542,3 +548,55 @@ def test_epub_core_emits_paired_native_dark_svg(tmp_path):
     refreshed = dark_svgs[0].read_text(encoding="utf-8")
     assert "<!-- stale -->" not in refreshed
     _assert_native_dark_svg(refreshed)
+
+
+@_skip_no_d2
+def test_html_auto_dual_transparent_png_floodfill_and_dark_sibling(tmp_path):
+    from PIL import Image
+
+    pytest.importorskip("doxtr_html_layout_core")
+
+    # 1. HTML auto dual SVGs + PNG flood-fill transparency + _dark.d2 sibling
+    proj = tmp_path / "html_auto"
+    proj.mkdir()
+    extra = {
+        "sample.d2": "light_a -> light_b\n",
+        "sample_dark.d2": "dark_x -> dark_y\n",
+    }
+    body = (
+        "Title\n=====\n\n"
+        ".. d2::\n\n   foo -> bar\n\n"
+        ".. d2::\n   :format: png\n\n   p1 -> p2\n\n"
+        ".. d2:: sample.d2\n"
+    )
+    out = _build(
+        proj,
+        body,
+        "html",
+        extra_files=extra,
+        conf_extra=(
+            "extensions = ['doxtr_theme_core', 'doxtr_html_layout_core', 'doxtr_d2']\n"
+            "html_theme = 'doxtr_core'\n"
+            "doxtr_color_scheme = 'auto'\n"
+            "doxtr_image_reference_bg = '#FAF7F0'\n"
+            "doxtr_image_reference_bg_dark = '#101820'\n"
+        ),
+    )
+    html = (out / "index.html").read_text(encoding="utf-8")
+    assert "data-doxtr-light-src" in html
+    assert "data-doxtr-dark-src" in html
+    assert "-dark.svg" in html
+    assert "-dark.png" in html
+
+    # PNG output has transparent corner pixel (alpha == 0) via BFS fallback
+    pngs = list((out / "_images").glob("d2-*.png"))
+    assert pngs
+    for p in pngs:
+        im = Image.open(p)
+        assert im.mode == "RGBA"
+        assert im.getpixel((0, 0))[3] == 0
+
+    # _dark.d2 sibling used for dark SVG
+    svgs = [p.read_text(encoding="utf-8") for p in (out / "_images").glob("d2-*.svg")]
+    assert any("light_a" in s for s in svgs)
+    assert any("dark_x" in s for s in svgs)

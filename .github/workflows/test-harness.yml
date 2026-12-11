@@ -8,10 +8,11 @@ on:
 
 jobs:
   test-harness:
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && 'self-hosted-amd64' || 'ubuntu-latest' }}
 
     steps:
       - name: Free disk space
+        if: ${{ vars.USE_SELF_HOSTED != 'true' }}
         uses: jlumbroso/free-disk-space@v1.3.1
         with:
           tool-cache: false
@@ -28,10 +29,13 @@ jobs:
         run: docker pull doxtr/reactor:latest
 
       - name: Run test harness (HTML + light/dark PDF Sphinx build)
+        env:
+          DOXTR_DEV_REPO_TOKEN: ${{ secrets.DOXTR_DEV_REPO_TOKEN }}
         run: |
           docker run --rm \
             -e HOST_UID=$(id -u) \
             -e HOST_GID=$(id -g) \
+            -e DOXTR_DEV_REPO_TOKEN \
             -v ${{ github.workspace }}:/workspaces/docs \
             -w /workspaces/docs \
             doxtr/reactor:latest \
@@ -60,29 +64,48 @@ jobs:
               fi
               d2 --version
 
+              if [ -n "${DOXTR_DEV_REPO_TOKEN:-}" ]; then
+                git config --global "url.https://x-access-token:${DOXTR_DEV_REPO_TOKEN}@github.com/doxtr/.insteadOf" "https://github.com/doxtr/"
+                pip install "git+https://github.com/doxtr/doxtr-theme-core-dev.git@main" || true
+                pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
+                pip install "git+https://github.com/doxtr/doxtr-theme-core-dev.git@main" "git+https://github.com/doxtr/doxtr-pdf-layout-core-dev.git@main" "git+https://github.com/doxtr/doxtr-epub-layout-core-dev.git@main" || true
+              fi
               # Install doxtr-d2 with dev + integration extras. theme-core>=1.1.9
               # is the earliest release exporting the four integration APIs.
-              pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
                 || pip install -e /workspaces/docs
-              pip install "doxtr-theme-core>=0.6.1" "doxtr-epub-layout-core>=0.1.0" "doxtr-pdf-layout-core>=0.1.0" doxtr-xlink --upgrade
+              pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
+              pip install doxtr-xlink --upgrade || true
+              pip install "doxtr-pdf-layout-core>=0.1.0" --upgrade || true
 
               cd test_harness
               python test_runner.py
             '
 
       - name: Run unit tests
+        env:
+          DOXTR_DEV_REPO_TOKEN: ${{ secrets.DOXTR_DEV_REPO_TOKEN }}
         run: |
           docker run --rm \
+            -e HOST_UID=$(id -u) \
+            -e HOST_GID=$(id -g) \
+            -e DOXTR_DEV_REPO_TOKEN \
             -v ${{ github.workspace }}:/workspaces/docs \
             -w /workspaces/docs \
             doxtr/reactor:latest \
             bash -c '
               set -euo pipefail
-              pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
+              trap '\''chown -R "${HOST_UID}:${HOST_GID}" /workspaces/docs/.pytest_cache /workspaces/docs/*.egg-info 2>/dev/null || true'\'' EXIT
+              if [ -n "${DOXTR_DEV_REPO_TOKEN:-}" ]; then
+                git config --global "url.https://x-access-token:${DOXTR_DEV_REPO_TOKEN}@github.com/doxtr/.insteadOf" "https://github.com/doxtr/"
+                pip install "git+https://github.com/doxtr/doxtr-theme-core-dev.git@main" || true
+                pip uninstall -y doxtr-html-theme-core doxtr-pdf-theme-core doxtr-epub-theme-core doxtr-html-theme-aubergine doxtr-pdf-theme-aubergine doxtr-epub-theme-aubergine 2>/dev/null || true
+                pip install "git+https://github.com/doxtr/doxtr-theme-core-dev.git@main" "git+https://github.com/doxtr/doxtr-pdf-layout-core-dev.git@main" "git+https://github.com/doxtr/doxtr-epub-layout-core-dev.git@main" || true
+              fi
               pip install -e "/workspaces/docs[dev,theme,xlink]" 2>/dev/null \
                 || pip install -e /workspaces/docs
-              pip install pytest pytest-cov "doxtr-theme-core>=0.6.1" "doxtr-epub-layout-core>=0.1.0" "doxtr-pdf-layout-core>=0.1.0" --upgrade
+              pip install pytest pytest-cov --upgrade || true
+              pip install "doxtr-pdf-layout-core>=0.1.0" --upgrade || true
               python -m pytest tests/ -v --tb=short
             '
 

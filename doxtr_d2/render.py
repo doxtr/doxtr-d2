@@ -188,6 +188,74 @@ def build_argv(
     return argv
 
 
+def _make_png_edge_transparent(png_path: str, tolerance: int = 6) -> None:
+    """Flood-fill exterior border pixels matching corner background to alpha 0.
+
+    ``d2`` v0.9.0 ignores ``N7: transparent`` when exporting PNGs and writes an
+    opaque RGB image. Flood-filling only from image edges preserves interior
+    white boxes and shapes while making the canvas background transparent.
+    """
+    try:
+        from collections import deque
+        from PIL import Image
+    except ImportError:
+        return
+
+    with Image.open(png_path) as raw:
+        im = raw.convert("RGBA")
+        w, h = im.size
+        if w <= 0 or h <= 0:
+            return
+        px = im.load()
+        if px is None:
+            return
+
+        # Skip if already transparent along corners.
+        corners = [px[0, 0], px[w - 1, 0], px[0, h - 1], px[w - 1, h - 1]]
+        if any(c[3] == 0 for c in corners):
+            return
+
+        bg = corners[0]
+        if max(bg[0], bg[1], bg[2]) < 245:
+            # Dark or explicitly colored solid canvas: do not key out corners
+            return
+
+        def _matches_bg(rgba: Tuple[int, int, int, int]) -> bool:
+            return (
+                abs(rgba[0] - bg[0]) <= tolerance
+                and abs(rgba[1] - bg[1]) <= tolerance
+                and abs(rgba[2] - bg[2]) <= tolerance
+            )
+
+        visited = bytearray(w * h)
+        q: deque[Tuple[int, int]] = deque()
+        for x in range(w):
+            for y in (0, h - 1):
+                idx = y * w + x
+                if not visited[idx] and _matches_bg(px[x, y]):
+                    visited[idx] = 1
+                    q.append((x, y))
+        for y in range(1, h - 1):
+            for x in (0, w - 1):
+                idx = y * w + x
+                if not visited[idx] and _matches_bg(px[x, y]):
+                    visited[idx] = 1
+                    q.append((x, y))
+
+        while q:
+            cx, cy = q.popleft()
+            r, g, b, _ = px[cx, cy]
+            px[cx, cy] = (r, g, b, 0)
+            for nx, ny in ((cx - 1, cy), (cx + 1, cy), (cx, cy - 1), (cx, cy + 1)):
+                if 0 <= nx < w and 0 <= ny < h:
+                    nidx = ny * w + nx
+                    if not visited[nidx] and _matches_bg(px[nx, ny]):
+                        visited[nidx] = 1
+                        q.append((nx, ny))
+
+        im.save(png_path, format="PNG")
+
+
 def render_d2(
     stdin_bytes: bytes,
     fmt: str,
@@ -199,6 +267,7 @@ def render_d2(
     timeout: int = 120,
     cwd: Optional[str] = None,
     post_process: Optional[Callable[[str], str]] = None,
+    transparent: bool = False,
 ) -> str:
     """Render *stdin_bytes* to a cached ``d2-<hash>.<ext>`` file.
 
@@ -225,7 +294,8 @@ def render_d2(
     os.makedirs(image_dir, exist_ok=True)
 
     d2_version = get_d2_version(binary)
-    cache_key = compute_cache_key(stdin_bytes, resolved_options, fmt, d2_version)
+    key_fmt = "%s-transparent" % fmt if (transparent and fmt == "png") else fmt
+    cache_key = compute_cache_key(stdin_bytes, resolved_options, key_fmt, d2_version)
     out_name = "d2-%s.%s" % (cache_key, fmt)
     out_path = os.path.join(image_dir, out_name)
 
@@ -286,6 +356,9 @@ def render_d2(
         except (OSError, UnicodeError) as exc:
             _cleanup(tmp_path)
             raise D2Error("d2 output post-processing failed: %s" % (exc,)) from exc
+
+    if fmt == "png" and transparent:
+        _make_png_edge_transparent(tmp_path)
 
     os.replace(tmp_path, out_path)
     return out_name
@@ -365,6 +438,7 @@ def render_d2_multiboard(
     fonts: Optional[Mapping[str, str]] = None,
     timeout: int = 120,
     cwd: Optional[str] = None,
+    transparent: bool = False,
 ) -> Tuple[str, Dict[str, str]]:
     """Render a multi-board D2 script into a cached directory of per-board files.
 
@@ -381,7 +455,8 @@ def render_d2_multiboard(
     opts.pop("animate_interval", None)
     opts.pop("target", None)
 
-    cache_key = compute_cache_key(stdin_bytes, opts, "mb-%s" % fmt, d2_version)
+    key_fmt = "mb-%s-transparent" % fmt if (transparent and fmt == "png") else "mb-%s" % fmt
+    cache_key = compute_cache_key(stdin_bytes, opts, key_fmt, d2_version)
     final_dir = os.path.join(cache_dir, "d2-%s" % cache_key)
     if os.path.isdir(final_dir):
         existing = _collect_dir_files(final_dir, fmt=fmt)
@@ -425,6 +500,10 @@ def render_d2_multiboard(
     if not collected:
         _cleanup(tmp_work)
         raise D2Error("d2 produced an empty multi-board output for format %r" % (fmt,))
+
+    if fmt == "png" and transparent:
+        for abs_png in collected.values():
+            _make_png_edge_transparent(abs_png)
 
     try:
         os.replace(staged_dir, final_dir)

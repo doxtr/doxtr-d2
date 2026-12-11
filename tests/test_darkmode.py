@@ -146,14 +146,20 @@ def test_resolve_base_theme_directive_beats_config():
 # --------------------------------------------------------------------------- #
 
 
-def test_light_build_no_overrides(monkeypatch):
-    # Force "not dark" regardless of whether the core is installed.
+def test_light_build_no_overrides_when_transparent_false(monkeypatch):
+    # Force "not dark" and explicit d2_transparent=False -> no overrides block.
     monkeypatch.setattr(darkmode, "dark_injection_active", lambda b, c: False)
-    config = FakeConfig(d2_theme=3, d2_match_page_background=False)
+    config = FakeConfig(d2_theme=3, d2_match_page_background=False, d2_transparent=False)
     builder = FakeBuilder(name="html", config=config)
     prefix, base = darkmode.build_injection(builder, config, {})
     assert prefix == ""
     assert base == 3
+
+
+def test_default_transparent_overrides_n7_while_keeping_contrast():
+    ov = darkmode.build_theme_overrides(_CTX, transparent=True)
+    assert ov["N7"] == "transparent"
+    assert ov["N1"].upper() == "#DBDBDB"
 
 
 def test_dark_build_injects_overrides(monkeypatch):
@@ -163,6 +169,7 @@ def test_dark_build_injects_overrides(monkeypatch):
         d2_dark_theme=200,
         d2_match_page_background=False,
         d2_dark_theme_overrides={},
+        d2_transparent=False,
     )
     builder = FakeBuilder(name="latex", config=config)
     prefix, base = darkmode.build_injection(builder, config, {})
@@ -170,15 +177,25 @@ def test_dark_build_injects_overrides(monkeypatch):
     assert "theme-overrides: {" in prefix
     assert "#1A1A1A" in prefix  # N7 = page
 
+    # Default d2_transparent=None sets N7 to transparent even in dark PDF/SVG
+    config_trans = FakeConfig(
+        d2_dark_theme=200,
+        d2_match_page_background=False,
+        d2_dark_theme_overrides={},
+    )
+    prefix_t, _ = darkmode.build_injection(builder, config_trans, {})
+    assert 'N7: "transparent"' in prefix_t
+
 
 def test_dark_build_without_context_uses_base_theme_only(monkeypatch):
-    # Core reports dark active but no context/palette -> base dark theme, no block.
+    # Core reports dark active but no context/palette -> base dark theme, no block when opaque.
     monkeypatch.setattr(darkmode, "dark_injection_active", lambda b, c: True)
     monkeypatch.setattr(darkmode, "resolve_dark_context", lambda c: None)
     config = FakeConfig(
         d2_dark_theme=200,
         d2_match_page_background=False,
         d2_dark_theme_overrides={},
+        d2_transparent=False,
     )
     builder = FakeBuilder(name="latex", config=config)
     prefix, base = darkmode.build_injection(builder, config, {})
@@ -220,6 +237,7 @@ def test_page_background_match_light_mode(monkeypatch):
     config = FakeConfig(
         d2_theme=0,
         d2_match_page_background=True,
+        d2_transparent=False,
         doxtr_adaptation_state={"active": True, "actual_page": "#F5F0E8"},
     )
     builder = FakeBuilder(name="latex", config=config)
@@ -233,6 +251,7 @@ def test_page_background_ignored_when_white(monkeypatch):
     config = FakeConfig(
         d2_theme=0,
         d2_match_page_background=True,
+        d2_transparent=False,
         doxtr_adaptation_state={"active": True, "actual_page": "#FFFFFF"},
     )
     builder = FakeBuilder(name="latex", config=config)
@@ -272,13 +291,14 @@ def test_dark_injection_active_for_epub(monkeypatch):
     assert darkmode.dark_injection_active(FakeBuilder(name="html"), config) is False
 
 
-def test_build_injection_force_dark_preserves_dark_n7(monkeypatch):
+def test_build_injection_force_dark_preserves_dark_n7_when_opaque(monkeypatch):
     monkeypatch.setattr(darkmode, "dark_injection_active", lambda b, c: False)
     monkeypatch.setattr(darkmode, "resolve_theme_dark_context", lambda c: _CTX)
     config = FakeConfig(
         d2_theme=0,
         d2_dark_theme=200,
         d2_match_page_background=True,
+        d2_transparent=False,
         doxtr_adaptation_state={"active": True, "actual_page": "#FAF8FC"},
     )
     builder = FakeBuilder(name="epub", config=config)
@@ -297,6 +317,7 @@ def test_build_interactive_html_injection_embeds_light_and_dark(monkeypatch):
         d2_dark_theme=200,
         d2_use_theme_core_palette=True,
         d2_match_page_background=True,
+        d2_transparent=False,
         doxtr_adaptation_state={"active": True, "actual_page": "#F5F0E8"},
     )
     builder = FakeBuilder(name="html", config=config)
@@ -308,6 +329,16 @@ def test_build_interactive_html_injection_embeds_light_and_dark(monkeypatch):
     assert "#F5F0E8" in prefix
     assert "dark-theme-overrides: {" in prefix
     assert "#1A1A1A" in prefix
+
+    # With default d2_transparent=None, both light & dark N7 become transparent
+    config_trans = FakeConfig(
+        d2_theme=0,
+        d2_dark_theme=200,
+        d2_use_theme_core_palette=True,
+        d2_match_page_background=True,
+    )
+    prefix_t, _ = darkmode.build_interactive_html_injection(builder, config_trans, {})
+    assert prefix_t.count('N7: "transparent"') == 2
 
 
 def test_build_theme_overrides_grid_dark_neon_orange_and_cyan():
